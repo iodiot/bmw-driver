@@ -1,5 +1,5 @@
 // On the route, a card at the top right with how far it still is to its
-// end (Kyiv, Zaporizhzhia): the kilometres large, the drive as a line with
+// end (Zaporizhzhia): the kilometres large, the drive as a line with
 // the car on it and the villages the road runs through as dots, and the next
 // place ahead with its distance.
 export function routeProgress(route, x) {

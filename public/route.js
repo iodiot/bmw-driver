@@ -1,19 +1,17 @@
 import * as THREE from 'three';
 
-// Real roads to drive instead of the endless one: Zhytomyr to Kyiv on the
-// M-06, and Dnipro to Zaporizhzhia on the N-08 (see tools/routes). Each has
-// its own link, the site's ?kyiv and ?zp (the old /kyiv/ and /zp/ pages
-// send there; ?route=m06 or n08 does the same, ?route=endless the
+// A real road to drive instead of the endless one: Dnipro to Zaporizhzhia
+// on the N-08 (see tools/routes). It has its own link, the site's ?zp (the
+// /zp/ page sends there; ?route=n08 does the same, ?route=endless the
 // opposite), to send to friends; the endless road stays at the main one.
 //
 // x is the distance from the start, just past the first city's streets. The road's
 // centre line (z) follows the real bends, unbent into the game's shape, and
 // the land's height is the real height above sea level (SRTM), smoothed.
 // Outside a browser (the tests) there is no route.
-export const routes = Object.freeze(['endless', 'm06', 'n08']);
-// Each route's link: ?kyiv, ?zp.
-export const routePaths = Object.freeze({ kyiv: 'm06', zp: 'n08' });
-export const routePath = 'kyiv';
+export const routes = Object.freeze(['endless', 'n08']);
+// Each route's link: ?zp.
+export const routePaths = Object.freeze({ zp: 'n08' });
 
 export function routeFor(pathname = '', search = '') {
   const query = new URLSearchParams(search);
@@ -104,7 +102,7 @@ export function makeRoute(data) {
     lanes: data.lanes ?? 3,
     from: data.from,
     to: data.to,
-    // (Its name as “to Kyiv” and “in Kyiv” want it.)
+    // (Its name as “to Zaporizhzhia” and “in Zaporizhzhia” want it.)
     toGenitive: data.toGenitive ?? data.to,
     toLocative: data.toLocative ?? data.to,
     // What its green distance boards count down to.

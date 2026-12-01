@@ -71,11 +71,11 @@ export const roadEdge = (laneCount * laneWidth) / 2;
 export const guardrailOffset = roadEdge + 1.9;
 export const guardrailFace = guardrailOffset - 0.045;
 export const railFaceGap = guardrailOffset - guardrailFace;
-// On the route the motorway is a dual carriageway, as the M-06 is: beyond
+// The motorway is a dual carriageway, as Ukraine's highways are: beyond
 // the left guardrail, now the median barrier, the oncoming carriageway is
 // our own's mirror image (three lanes, its edge lines, shoulders and gravel,
 // and an outer guardrail), centred `oncomingCentre` from ours.
-export const oncoming = Boolean(route);
+export const oncoming = true;
 export const medianBarrier = -guardrailOffset;
 export const oncomingCentre = 2 * medianBarrier;
 // A lateral offset as the carriageway it lies on sees it: beyond the
@@ -95,7 +95,7 @@ export const oncomingLanes = Object.freeze(
 // fuel station and the bus stop, then the acceleration lane tapers back in.
 // It is paved as the motorway is, with its edge lines; the main road's
 // right rail stands back where it leaves and rejoins. On the route the
-// service areas come every 12 km, as along the M-06, rather than every 3.
+// service areas stand where its real fuel stations are, rather than every 3 km.
 export const roadBranch = Object.freeze({
   start: 300,
   period: route ? 12000 : 3000,
@@ -290,7 +290,7 @@ function intoLanes(list) {
 const anyObstacles = intoLanes(
   roadSeed ? drawnObstacles(seededRandom(roadSeed, 2)) : originalObstacles
 );
-// The M-06 has no speed bumps: on the route only the potholes are left.
+// A real highway has no speed bumps: on the route only the potholes are left.
 export const obstacles = route ? anyObstacles.filter((o) => o.h < 0) : anyObstacles;
 // The original straight test track: centre-lane bumps and holes only, two
 // 3.3 m speed bumps, no curves and no guardrails. Vehicle tests use it to

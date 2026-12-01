@@ -213,7 +213,9 @@ function station() {
     ground = new Kit();
   const { length, from, depth } = fuelStationPlace;
   // The forecourt: a slab of concrete, thin so the car's wheels sit on it.
-  ground.box(length, 0.04, depth, 0, 0, from + depth / 2, 0x9a9ea2);
+  // (Five millimetres: the car's wheels stand on the land beneath, and a
+  // thicker slab hid the tyres' feet.)
+  ground.box(length, 0.005, depth, 0, 0, from + depth / 2, 0x9a9ea2);
   // The way on from the service lane and off again, where it runs off the
   // forecourt: asphalt along its curve from the lane's edge, a kerb along
   // each side, and a steel barrier along the outside of the way off, so the
@@ -232,7 +234,26 @@ function station() {
         [p1, q1] = edges(b);
       if (q0 < 0.4 && q1 < 0.4) continue;
       // (Two triangles a metre long, facing up.)
-      strip.push(a, 0.03, p0, a, 0.03, q0, b, 0.03, q1, a, 0.03, p0, b, 0.03, q1, b, 0.03, p1);
+      strip.push(
+        a,
+        0.004,
+        p0,
+        a,
+        0.004,
+        q0,
+        b,
+        0.004,
+        q1,
+        a,
+        0.004,
+        p0,
+        b,
+        0.004,
+        q1,
+        b,
+        0.004,
+        p1
+      );
       const turn = -Math.atan2(wayDepth(b) - wayDepth(a), b - a);
       const mid = (a + b) / 2;
       // Kerbs, where the way is clear of the service lane.
@@ -256,7 +277,7 @@ function station() {
   // the way through (in from the left, out to the right) and a stop line
   // across each lane at each island's front end.
   const paint = 0xe8e8e2,
-    y = 0.045;
+    y = 0.008;
   for (const z of [pumpRow - 4.4, pumpRow + 4.4])
     for (let x = -24; x < 24; x += 1.6) ground.box(0.8, 0.004, 0.12, x + 0.4, y, z, paint);
   const arrowAt = (x, z) => {
@@ -272,9 +293,9 @@ function station() {
   // Kerbs round the islands (along the road) and the dispensers on them:
   // on a dark plinth, a white body with the brand's green band on top, and
   // on each face (toward each lane) a dark display with its price strip,
-  // the nozzles in their black holsters and the hoses hanging in loops.
+  // the nozzles in their black holsters, each with its short hose.
   for (const x of pumpIslands) {
-    kit.box(5.2, 0.18, 1.4, x, 0.04, pumpRow, 0xd9dcde);
+    kit.box(5.2, 0.205, 1.4, x, 0.015, pumpRow, 0xd9dcde);
     for (const px of [x - 1.3, x + 1.3]) {
       kit.box(0.6, 0.22, 0.96, px, 0.22, pumpRow, 0x3a3f44);
       kit.box(0.55, 1.68, 0.9, px, 0.44, pumpRow, brandGreen);
@@ -286,15 +307,16 @@ function station() {
         kit.box(0.36, 0.07, 0.025, px, 1.42, fz + face * 0.004, 0xd8f0a8);
         for (const dx of [-0.16, 0, 0.16]) {
           kit.box(0.07, 0.2, 0.08, px + dx, 0.82, fz + face * 0.04, 0x1b1d20);
-          // The hose: a loop down from the top and back up to the nozzle.
-          const hose = new THREE.TorusGeometry(0.34, 0.018, 5, 14, Math.PI);
+          // The hose: a short loop from the body down into the nozzle,
+          // close against the face (wide loops overlapped into a tangle).
+          const hose = new THREE.TorusGeometry(0.075, 0.004, 5, 10, Math.PI);
           hose.rotateZ(Math.PI);
-          kit.add(hose, 0x22252a, new THREE.Matrix4().setPosition(px + dx, 1.3, fz + face * 0.05));
+          kit.add(hose, 0x22252a, new THREE.Matrix4().setPosition(px + dx, 1.0, fz + face * 0.03));
         }
       }
     }
     // Bollards at the islands' ends, and a bin.
-    for (const bx of [x - 2.9, x + 2.9]) kit.cylinder(0.11, 0.9, bx, 0.04, pumpRow, 0xf2c230);
+    for (const bx of [x - 2.9, x + 2.9]) kit.cylinder(0.11, 0.9, bx, 0.015, pumpRow, 0xf2c230);
     kit.cylinder(0.2, 0.75, x, 0.22, pumpRow, 0x5b636b);
   }
   // The canopy's columns: white, clad in the brand's green for their lower
@@ -322,13 +344,13 @@ function station() {
   }
   // An air and water post, a bin, a bench and an ice chest by the shop, and
   // a cage of gas cylinders at its corner.
-  kit.box(0.4, 1.3, 0.4, 13, 0.04, shopZ - 3, 0x2a62a8);
-  kit.cylinder(0.25, 0.8, -13, 0.04, shopZ - 3, 0x3a3f44);
+  kit.box(0.4, 1.3, 0.4, 13, 0.015, shopZ - 3, 0x2a62a8);
+  kit.cylinder(0.25, 0.8, -13, 0.015, shopZ - 3, 0x3a3f44);
   kit.box(1.8, 0.08, 0.45, -6.5, 0.45, shopZ - 2.6, 0x8a6a48);
-  for (const dx of [-0.75, 0.75]) kit.box(0.08, 0.45, 0.4, -6.5 + dx, 0.04, shopZ - 2.6, 0x3a3f44);
-  kit.box(1.3, 0.85, 0.7, 7.2, 0.04, shopZ - 2.6, 0xf2f4f6);
+  for (const dx of [-0.75, 0.75]) kit.box(0.08, 0.45, 0.4, -6.5 + dx, 0.015, shopZ - 2.6, 0x3a3f44);
+  kit.box(1.3, 0.85, 0.7, 7.2, 0.015, shopZ - 2.6, 0xf2f4f6);
   kit.box(1.32, 0.12, 0.72, 7.2, 0.89, shopZ - 2.6, 0x2f7fd0);
-  kit.box(1.6, 1.6, 0.8, -10.4, 0.04, shopZ - 1.4, 0x3c4247);
+  kit.box(1.6, 1.6, 0.8, -10.4, 0.015, shopZ - 1.4, 0x3c4247);
   for (let i = 0; i < 4; i++)
     kit.cylinder(0.15, 1.2, -11 + i * 0.38, 0.12, shopZ - 1.4, 0xd23b2e, 12);
   const solid = new THREE.Mesh(
@@ -422,7 +444,8 @@ function station() {
     })
   );
   pool.rotation.x = -Math.PI / 2;
-  pool.position.set(0, 0.08, pumpRow);
+  // (Just over the slab: higher, it lit the columns' feet through it.)
+  pool.position.set(0, 0.01, pumpRow);
   pool.name = 'Fuel station light pool';
   pool.visible = false;
   group.add(pool);

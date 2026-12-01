@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { canvasTexture } from './build-kit.js';
 import { clearOfServiceLane, roadCenterZ, roadCenterSlope } from './road-profile.js';
 
-// On the route, the real places along the M-06 by name, as Ukrainian signs
+// On the route, the real places along the road by name, as Ukrainian signs
 // show them: a white board with the name where the road enters a village it
 // runs through, and the same crossed out in red where it leaves; for a
 // village off to one side, a blue sign with its name and an arrow toward
-// it. Each stands on the right verge facing the traffic toward Kyiv.
+// it. Each stands on the right verge facing the traffic toward the end.
 export const routeSignLayout = Object.freeze({
   // Entry and exit this far either side of the place.
   reach: 380,
@@ -90,7 +90,7 @@ export function setupRouteSigns(scene, route) {
   // Facing the traffic (along −x).
   board.rotateY(-Math.PI / 2);
   const backing = new THREE.BoxGeometry(0.03, 0.68, 2.12);
-  // And Kyiv's own at its edge, where the drive ends.
+  // And the end's own at its edge, where the drive ends.
   const specs = [
     ...routeSigns(route.places),
     { at: route.length - 150, kind: 'enter', name: route.to },

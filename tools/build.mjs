@@ -92,17 +92,11 @@ html = html.replace(
 </body>`
 );
 await writeFile(new URL('index.html', output), html);
-// The real drives on their own links, ?kyiv and ?zp (route.js picks the
-// route from them). A page in a folder of each name (/kyiv/, /zp/) keeps
+// The real drive on its own link, ?zp (route.js picks the route from it).
+// A page in a folder of its name (/zp/) keeps
 // the drive's title and link preview, for the messengers that read them,
 // and sends a visitor on to the link with whatever else was asked.
 const routePages = [
-  {
-    path: 'kyiv',
-    title: 'BMW M5 F10 · Житомир → Київ',
-    about:
-      '116,8 км трасою М-06: справжні повороти, висоти й села, а скільки до Києва — на приладовій панелі.',
-  },
   {
     path: 'zp',
     title: 'BMW M5 F10 · Дніпро → Запоріжжя',

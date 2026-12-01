@@ -15,6 +15,7 @@ import {
   roadBranch,
   guardedRoad,
   surfaceAt,
+  oncomingCentre,
 } from '../public/road-profile.js';
 import { laneKeepingSteer, nearestLane, curveSpeed } from '../public/lane-keeping.js';
 import { sparkRate, sparkColour } from '../public/sparks.js';
@@ -191,8 +192,12 @@ test('The service lane splits from the right lane, runs beside the road and merg
       rails.some((r) => r.lateral < 0),
       `left rail at ${x}`
     );
+    // (Beyond the median, only the oncoming carriageway's outer rail.)
     assert.ok(
-      rails.every((r) => Math.abs(r.lateral) <= 7.3 + 1e-9),
+      rails.every(
+        (r) =>
+          Math.abs(r.lateral) <= 7.3 + 1e-9 || Math.abs(r.lateral - (oncomingCentre - 7.3)) < 1e-9
+      ),
       'No rail beyond the main road'
     );
   }

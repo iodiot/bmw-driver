@@ -1,5 +1,5 @@
-"""Builds public/assets/route-<id>.json for a real drive: m06 (Zhytomyr –
-Kyiv on the M-06) or n08 (Dnipro – Zaporizhzhia on the N-08).
+"""Builds public/assets/route-<id>.json for a real drive: n08 (Dnipro –
+Zaporizhzhia on the N-08).
 
 Sources (fetched once, kept in tools/route-<id>/):
 - osrm.json: the driving route (OpenStreetMap data, © OpenStreetMap
@@ -12,7 +12,7 @@ route is unbent into that shape: x is the distance along it and its bends
 are kept where they are and as tight as they are, but the heading the road
 settles on afterwards eases back toward the x axis and never exceeds 15°.
 Heights are smoothed over a few hundred metres, as the road's engineering
-smooths the land. Run: python3 tools/routes/build.py m06 (or n08)
+smooths the land. Run: python3 tools/routes/build.py n08
 """
 import base64, json, math, os, struct, sys
 
@@ -22,16 +22,10 @@ import base64, json, math, os, struct, sys
 # names, and the places its green distance boards count down to (a place
 # on the route by name, or the end, or beyond the end by `beyond` km).
 ROUTES = {
-    'm06': {
-        'lat0': 50.36, 'origin': (28.75, 50.264), 'stretch': (4000, 120800),
-        'name': 'Житомир — Київ', 'road': 'М-06', 'from': 'Житомир', 'to': 'Київ',
-        'toGenitive': 'Києва', 'toLocative': 'Києві',
-        'boards': [{'place': 'Стоянка'}, {'name': 'Київ'}, {'name': 'Бориспіль', 'beyond': 38}],
-    },
     'n08': {
         'lat0': 48.15, 'origin': (35.0462, 48.4647), 'stretch': (9200, 73000),
         'name': 'Дніпро — Запоріжжя', 'road': 'Н-08', 'from': 'Дніпро', 'to': 'Запоріжжя',
-        # Two lanes each way, as the N-08 has (the M-06 has three, the default).
+        # Two lanes each way, as the N-08 has (three is the default).
         'lanes': 2,
         # Checkpoints (where their first row of blocks stands, along the
         # drive): clear of the service areas and the overpasses.
@@ -41,7 +35,7 @@ ROUTES = {
                    {'name': 'Маріуполь', 'beyond': 233}],
     },
 }
-ID = sys.argv[1] if len(sys.argv) > 1 else 'm06'
+ID = sys.argv[1] if len(sys.argv) > 1 else 'n08'
 C = ROUTES[ID]
 here = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', f'route-{ID}')
 load = lambda name: json.load(open(os.path.join(here, name)))

@@ -47,7 +47,7 @@ function placesIn(random) {
   };
 }
 const drawnPlaces = placesIn(roadSeed ? seededRandom(roadSeed, 3) : null);
-// The M-06 has no tunnel: on the route its span is put before every
+// The real route has no tunnel: there its span is put before every
 // section (nothing lies there), and its meshes and signs are left out.
 export const hasTunnel = !route;
 const places = hasTunnel ? drawnPlaces : { ...drawnPlaces, from: -100, to: -100 };
@@ -73,10 +73,13 @@ export const structureLayout = Object.freeze({
     from: places.from,
     to: places.to,
     name: places.name,
-    // Wall face from the road centre, wall height and the crown of the vault.
-    halfWidth: 8,
+    // One bore over both carriageways, centred on the median (its axis
+    // `centre` from the road's): its wall faces `halfWidth` either side of
+    // that, the wall height and the crown of the vault.
+    centre: oncoming ? medianBarrier : 0,
+    halfWidth: oncoming ? 8 - medianBarrier : 8,
     wall: 4.4,
-    crown: 7.2,
+    crown: oncoming ? 9.6 : 7.2,
     // Daylight reaches this far in from each portal.
     daylight: 30,
     // The hill over it.
@@ -144,12 +147,12 @@ const sectionOf = (x) => ((x % period) + period) % period;
 // How far inside the tunnel a point is, 0 (daylight) to 1 (only the tunnel's
 // lamps), by its distance along the road and its lateral offset.
 export function tunnelCover(x, lateral) {
-  const { from, to, daylight, halfWidth } = structureLayout.tunnel;
+  const { from, to, daylight, halfWidth, centre } = structureLayout.tunnel;
   const u = sectionOf(x);
   return (
     smooth(from, from + daylight, u) *
     (1 - smooth(to - daylight, to, u)) *
-    (1 - smooth(halfWidth - 0.5, halfWidth + 0.5, Math.abs(lateral)))
+    (1 - smooth(halfWidth - 0.5, halfWidth + 0.5, Math.abs(lateral - centre)))
   );
 }
 // Whether x along the road is between the tunnel's portals.
@@ -190,7 +193,7 @@ const f = (n) => Number(n).toFixed(6);
 // uniforms (each its place on the road and the road's direction there), so
 // a pixel need not work out the road's curve for them.
 export const structuresGLSL = (() => {
-  const { from, to, daylight, halfWidth } = structureLayout.tunnel;
+  const { from, to, daylight, halfWidth, centre } = structureLayout.tunnel;
   const { clearance, deck, width, halfSpan } = structureLayout.bridge;
   const count = structureLayout.bridges.length;
   return `
@@ -201,7 +204,7 @@ float tunnelCover(float x, float lateral) {
   float u = mod(x, ${f(period)});
   return smoothstep(${f(from)}, ${f(from + daylight)}, u) *
     (1. - smoothstep(${f(to - daylight)}, ${f(to)}, u)) *
-    (1. - smoothstep(${f(halfWidth - 0.5)}, ${f(halfWidth + 0.5)}, abs(lateral)));
+    (1. - smoothstep(${f(halfWidth - 0.5)}, ${f(halfWidth + 0.5)}, abs(lateral - ${f(centre)})));
 }
 // 1 on the tunnel's floor (paved up to its kerbs), 0 elsewhere.
 float tunnelFloor(vec2 p) {
@@ -237,6 +240,8 @@ export const structureUniforms = {
 
 // A point at distance x along the road, lateral offset `lat` and height y.
 const onRoad = (x, lat, y, target = new THREE.Vector3()) => target.set(x, y, roadCenterZ(x) + lat);
+// The same in the tunnel's own frame: `lat` from its axis.
+const onTube = (x, lat, y, target) => onRoad(x, lat + structureLayout.tunnel.centre, y, target);
 
 // Canvas textures ----------------------------------------------------------
 
@@ -967,8 +972,8 @@ function buildBridge(materials) {
 export function tunnelProfile(segments = 14) {
   const { halfWidth, wall, crown } = structureLayout.tunnel;
   const right = [
-    [7.45, 0],
-    [7.45, 0.25],
+    [halfWidth - 0.55, 0],
+    [halfWidth - 0.55, 0.25],
     [halfWidth, 0.25],
     [halfWidth, wall],
   ];
@@ -1002,12 +1007,12 @@ function tunnelLining(from, to, step = 5) {
   const point = new THREE.Vector3();
   for (const x of xs)
     profile.forEach(([lat, y], i) => {
-      onRoad(x, lat, y, point);
+      onTube(x, lat, y, point);
       positions.push(point.x, point.y, point.z);
       uvs.push(x / 2, around[i] / 2);
       // Light tiles up to 3.2 m, then dark paint over the vault; lit most
       // round the lamp lines just under the springing.
-      const tiled = y <= 3.2 && Math.abs(lat) > 7.9;
+      const tiled = y <= 3.2 && Math.abs(lat) > structureLayout.tunnel.halfWidth - 0.1;
       const glow = Math.exp(-Math.pow((y - (wall + 0.6)) / 1.6, 2));
       const shade = tiled ? 0.24 + 0.16 * glow + 0.05 * (y / 3.2) : 0.05 + 0.13 * glow;
       colours.push(shade, shade * 0.98, shade * 0.93);
@@ -1078,7 +1083,7 @@ function wingCopings(x, facing) {
   const positions = [],
     steps = 24;
   const point = new THREE.Vector3();
-  const at = (before, lat, y) => onRoad(x + before, lat, y, point).toArray();
+  const at = (before, lat, y) => onTube(x + before, lat, y, point).toArray();
   for (const side of [-1, 1])
     for (let i = 0; i < steps; i++) {
       const b0 = (i / steps) * wingLength,
@@ -1126,8 +1131,8 @@ function wingWalls(x, facing) {
         const before = (k / steps) * wingLength,
           at = x + facing * before;
         return [
-          onRoad(at, side * portalHalfWidth, -0.4, point).toArray(),
-          onRoad(at, side * portalHalfWidth, wingWallTop(before), point).toArray(),
+          onTube(at, side * portalHalfWidth, -0.4, point).toArray(),
+          onTube(at, side * portalHalfWidth, wingWallTop(before), point).toArray(),
         ];
       });
       const [a, b, c, d] = corners;
@@ -1180,7 +1185,7 @@ function hillGeometry(from, to) {
   for (const x of xs) {
     const inside = x >= from && x <= to;
     for (const lat of lats) {
-      onRoad(x, lat, hillHeight(x, lat, from, to, inside), point);
+      onTube(x, lat, hillHeight(x, lat, from, to, inside), point);
       positions.push(point.x, point.y, point.z);
       uvs.push(point.x / 4, point.z / 4);
     }
@@ -1212,7 +1217,7 @@ function hillGeometry(from, to) {
 // stone-clad headwall whose top curves over the tunnel's mouth, an arched
 // concrete hood standing out round the mouth, and a coping along the
 // headwall's crest. The hill's grass comes down to the crest.
-const portalHalfWidth = 12,
+const portalHalfWidth = structureLayout.tunnel.halfWidth + 4,
   // The headwall's top: low at its ends, where the wing walls carry on, and
   // highest over the crown.
   wingStart = structureLayout.tunnel.wall + 2.8,
@@ -1232,7 +1237,7 @@ function layPortal(geometry, x, facing, offset = 0) {
     const lat = p.getX(i),
       y = p.getY(i),
       depth = p.getZ(i) + offset;
-    onRoad(x + facing * depth, lat, y, point);
+    onTube(x + facing * depth, lat, y, point);
     p.setXYZ(i, point.x, point.y, point.z);
     uv[i * 2] = (lat + depth) / 4;
     uv[i * 2 + 1] = y / 4;
@@ -1301,7 +1306,7 @@ function crestCopingGeometry(x, facing) {
   const positions = [],
     steps = 40;
   const point = new THREE.Vector3();
-  const at = (depth, lat, y) => onRoad(x + facing * depth, lat, y, point).toArray();
+  const at = (depth, lat, y) => onTube(x + facing * depth, lat, y, point).toArray();
   for (let i = 0; i < steps; i++) {
     const l0 = -portalHalfWidth + (2 * portalHalfWidth * i) / steps,
       l1 = -portalHalfWidth + (2 * portalHalfWidth * (i + 1)) / steps;
@@ -1614,7 +1619,7 @@ export function setupRoadStructures(scene, fields = {}) {
     for (let x = a + lampSpacing / 2; x < b && i < lampCount; x += lampSpacing)
       for (const side of [-1, 1]) {
         q.setFromAxisAngle(up, -Math.atan(roadCenterSlope(x)));
-        onRoad(x, side * (halfWidth - 0.35), wall + 0.55, p);
+        onTube(x, side * (halfWidth - 0.35), wall + 0.55, p);
         lamps.setMatrixAt(i++, matrix.compose(p, q, one));
       }
     lamps.count = i;

@@ -283,7 +283,7 @@ applyGraphics(graphics);
 const trafficView = setupTraffic(scene, {
     count: laneCount * (lowPower ? 3 : 4),
     // The other way, on the route's dual carriageway.
-    oncoming: route ? Math.round(laneCount * (lowPower ? 2 : 3.5)) : 0,
+    oncoming: Math.round(laneCount * (lowPower ? 2 : 3.5)),
   }),
   traffic = trafficView.traffic;
 // Timed runs and speed cameras, announced in short notices.
@@ -302,7 +302,7 @@ const powerLines = setupPowerLines(scene),
 const foxes = setupFoxes(scene);
 // On the route, the real places' names by the road.
 const routeSignsView = route ? setupRouteSigns(scene, route) : null;
-// And how far it still is to Kyiv, at the top right.
+// And how far it still is to the route's end, at the top right.
 const routeCard = route ? setupRouteCard(document.body, route) : null;
 // The car's tank: it empties as the car drives and fills at a pump, a
 // meter showing the litres and the cost running up meanwhile.
@@ -965,9 +965,9 @@ function setDriving(value) {
   $('#pause').setAttribute('aria-pressed', String(driving));
 }
 $('#pause').onclick = () => setDriving(!driving);
-// The drive from Zhytomyr to Kyiv: timed while driving; arriving shows the
-// time (and the best, kept in the browser), and past Kyiv's edge the drive
-// starts again from Zhytomyr.
+// The route's drive (Dnipro to Zaporizhzhia): timed while driving; arriving
+// shows the time (and the best, kept in the browser), and past the end the
+// drive starts again from the beginning.
 let routeTime = 0,
   arrived = false;
 const routeBestKey = `bmw-driver:route-${routeName}`;
