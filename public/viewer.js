@@ -54,6 +54,8 @@ import { RoadJolt } from './road-jolt.js';
 import { passingWhoosh, setupVehicleAudio } from './vehicle-audio.js';
 import { setupSkidMarks } from './skid-marks.js';
 import { setupLicensePlates } from './license-plates.js';
+import { EyeAdaptation, speedFov } from './camera-feel.js';
+import { flareLayer, setupSunFlare } from './sun-flare.js';
 import { Misfire, addGboTank, gboMode, gboPlate } from './gbo.js';
 import { setupContactShadow } from './contact-shadow.js';
 import { refineCarMaterials } from './car-materials.js';
@@ -191,6 +193,8 @@ const camera = new THREE.PerspectiveCamera(cameraFov, innerWidth / innerHeight, 
 // Layer 1: the cabin, seen only by this camera (see the model's setup).
 const cabinLayer = 1;
 camera.layers.enable(cabinLayer);
+// (The sun's flare: this camera's alone.)
+camera.layers.enable(flareLayer);
 // Layer 2: what only the main view draws, not the mirrors (shadows laid on
 // the ground, the grass blades, the beads on the glass's inner side): in a
 // small mirror none of it shows, and each mirror is a whole scene's draw.
@@ -491,6 +495,9 @@ resetView();
 // Every visit starts with the chase camera, from behind the car.
 const seatCamera = new SeatCamera();
 let cameraView = cameraViews[remembered.camera] ? remembered.camera : 'chase';
+const eyeAdaptation = new EyeAdaptation(0.9),
+  sunFlare = setupSunFlare(scene);
+let fovBoost = 0;
 function applyCameraFov() {
   camera.fov = viewFov(cameraView, camera.aspect) ?? cameraFov;
   camera.near = cameraView === 'chase' ? 0.05 : 0.02;
@@ -2125,6 +2132,8 @@ renderer.setAnimationLoop((time) => {
       telemetryTime = 0;
       Object.assign(document.body.dataset, {
         driving: String(driving),
+        exposure: renderer.toneMappingExposure.toFixed(3),
+        cameraFov: camera.fov.toFixed(2),
         speed: sim.speed.toFixed(4),
         gear: String(sim.powertrain.gear),
         engineRpm: sim.powertrain.rpm.toFixed(0),
@@ -2195,6 +2204,16 @@ renderer.setAnimationLoop((time) => {
     seatCamera.step(dt, driving ? sim : null);
     seatCamera.place(camera, cameraView, rig.root, rig.body);
   }
+  // Wider at speed, eased (not with reduced motion).
+  const fovWanted = reducedMotion.matches || !sim || !driving ? 0 : speedFov(sim.speed);
+  fovBoost += (fovWanted - fovBoost) * (1 - Math.exp(-dt / 0.8));
+  const fov =
+    (viewFov(cameraView, camera.aspect) ?? cameraFov) +
+    fovBoost * (cameraView === 'chase' ? 1 : 0.6);
+  if (Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
   shiftShake.apply(camera, innerWidth, innerHeight, reducedMotion.matches ? 0 : roadJolt.cameraY);
   rain.update(dt, camera, sim, nightMode);
   document.body.dataset.orbit = String(controls.autoRotate);
@@ -2208,6 +2227,8 @@ renderer.setAnimationLoop((time) => {
   );
   frameDtForShade = dt;
   applyStructureLight();
+  // The eye getting used to the tunnel's light, and back to the day's.
+  renderer.toneMappingExposure = eyeAdaptation.step(dt, cameraShelter, 1 - light.darkness);
   // Sun shadows by day, fainter in rain or fog and gone once the sun is
   // down or under a storm's clouds.
   const sunlight =
@@ -2217,6 +2238,20 @@ renderer.setAnimationLoop((time) => {
     (1 - stormLevel) *
     Math.min(1, Math.max(0, sunDirection.y * 6)) *
     (projectedShadows ? 1 : 0);
+  // The sun in the lens: clear and up, warmer low.
+  sunFlare.update(
+    camera.position,
+    sunDirection,
+    light.sunUp
+      ? (1 - light.darkness) *
+          (1 - rainLevel) *
+          (1 - fogLevel) *
+          (1 - stormLevel) *
+          Math.min(1, Math.max(0, sunDirection.y * 10)) *
+          (1 - cameraShelter)
+      : 0,
+    light.sunset
+  );
   trafficView.update({
     night: lowBeamsOn ? 1 : 0,
     // (Where the eye is: lamps facing it dazzle.)

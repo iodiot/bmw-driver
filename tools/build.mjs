@@ -48,6 +48,7 @@ await build({
     OrbitControls: 'node_modules/three/examples/jsm/controls/OrbitControls.js',
     GLTFLoader: 'node_modules/three/examples/jsm/loaders/GLTFLoader.js',
     BufferGeometryUtils: 'node_modules/three/examples/jsm/utils/BufferGeometryUtils.js',
+    Lensflare: 'node_modules/three/examples/jsm/objects/Lensflare.js',
   },
   bundle: true,
   external: ['three'],
@@ -74,6 +75,7 @@ const imports = {
   'three/addons/controls/OrbitControls.js': './vendor/OrbitControls.js',
   'three/addons/loaders/GLTFLoader.js': './vendor/GLTFLoader.js',
   'three/addons/utils/BufferGeometryUtils.js': './vendor/BufferGeometryUtils.js',
+  'three/addons/objects/Lensflare.js': './vendor/Lensflare.js',
 };
 html = html.replace(
   /<script type="importmap">[\s\S]*?<\/script>/,
