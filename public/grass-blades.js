@@ -107,7 +107,7 @@ export function setupGrassBlades(scene, { grassMap, noiseMap }) {
         float stationAlong = branchAlong(root.x) - ${f(fuelStationPlace.at - roadBranch.start)};
         float depth = roadLat - branch - ${f(roadBranch.halfWidth)};
         if (branch >= 0. && abs(stationAlong) < ${f(fuelStationPlace.length / 2 + 26)} &&
-            depth > -1. && depth < ${f(fuelStationPlace.from + fuelStationPlace.depth + 1)})
+            depth > -1. && depth < ${f(fuelStationPlace.from + fuelStationPlace.depth + 12)})
           grows = 0.;
         float away = length(root - cameraPosition.xz);
         grows *= 1. - smoothstep(${f(radius * 0.55)}, ${f(radius)}, away);

@@ -9,6 +9,7 @@ import {
   roadLateral,
   nearestService,
 } from './road-profile.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Kit, canvasTexture } from './build-kit.js';
 import { addSurfaceDetail } from './surface-detail.js';
 import { groupShadow } from './sun-shadows.js';
@@ -74,10 +75,22 @@ export const wayBarriers = Object.freeze([
   Object.freeze([fuelStationPlace.length / 2 + 8, forecourtWay.turnOut[1] + 6]),
 ]);
 export const wayBarrierOut = forecourtWay.width / 2 + 2.6;
+// The station's concrete reaches this far either way along the road from
+// its middle, and this deep from the service lane's edge.
+export const stationApron = Object.freeze({ along: 46, depth: 38 });
 
-// The car's fuel: an 80 L tank with only 10 L in it at the start (some
-// 70 km driven hard, so the first fuel station is worth a stop), using
-// about 14 L/100 km. It fills at a pump at `rate` litres a second (far
+// How much is in the tank at the start: half the time it is nearly empty
+// (6–24 L, so the first fuel station is worth a stop), else there is
+// plenty (36–76 L) and the car drives past. `?fuel=40` sets it.
+export function startingLitres(random = Math.random, search = globalThis.location?.search) {
+  const given = Number(new URLSearchParams(search ?? '').get('fuel'));
+  if (given > 0) return Math.min(80, given);
+  const low = random() < 0.5;
+  return Math.round(low ? 6 + 18 * random() : 36 + 40 * random());
+}
+
+// The car's fuel: an 80 L tank, by default only 10 L in it, using about
+// 14 L/100 km. It fills at a pump at `rate` litres a second (far
 // faster than a real pump, for a game: a full tank in some 15 s).
 export class FuelTank {
   constructor(litres = 10) {
@@ -109,6 +122,48 @@ export class FuelTank {
     this.filling = null;
     return litres > 0.05 ? { litres, cost: litres * fuelPrice } : null;
   }
+}
+
+// Cars parked at the station whose middle is at `u`: nosed in by the shop's
+// sides and now and then one filling up in the far lane, as {x, lat, yaw,
+// pick} (`pick`, 0–1, chooses the car). The same ones each time it comes by.
+const parkingSpots = Object.freeze([
+  [-14.4, 24, Math.PI / 2],
+  [-17.5, 24, -Math.PI / 2],
+  [-20.6, 24, Math.PI / 2],
+  [12.4, 24, -Math.PI / 2],
+  [15.5, 24, Math.PI / 2],
+  [6.5, pumpRow + pumpLane, 0],
+]);
+export function stationParking(u) {
+  let seed = (Math.round(u) * 2654435761) >>> 0;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  // (Placed as the station is: turned to the road at its middle.)
+  const edge = (branchOffset(u) ?? roadBranch.separation) + roadBranch.halfWidth,
+    turn = -Math.atan(roadCenterSlope(u)),
+    c = Math.cos(turn),
+    s = Math.sin(turn),
+    z0 = roadCenterZ(u) + edge;
+  const spots = [];
+  for (const [along, depth, yaw] of parkingSpots) {
+    const taken = random(),
+      pick = random();
+    if (taken >= 0.6) continue;
+    const x = u + along * c + depth * s,
+      z = z0 - along * s + depth * c;
+    spots.push({
+      x,
+      lat: z - roadCenterZ(x),
+      yaw: yaw + turn + Math.atan(roadCenterSlope(x)),
+      pick,
+    });
+  }
+  return spots;
 }
 
 // Whether a car at x, z (moving at `speed`) stands at a pump: beside an
@@ -143,7 +198,7 @@ function badge(g, x, y, r) {
   g.fillText('W', x, y + r * 0.06);
 }
 // The canopy's fascia: bright green, shading darker toward its foot, the
-// name in lime by its badge, and a lime light line along the foot.
+// name in lime by its badge (a lit lime strip runs along its foot).
 function fasciaTexture() {
   return canvasTexture(1024, 96, (g, w, h) => {
     const shade = g.createLinearGradient(0, 0, 0, h);
@@ -151,8 +206,6 @@ function fasciaTexture() {
     shade.addColorStop(1, '#0c8834');
     g.fillStyle = shade;
     g.fillRect(0, 0, w, h);
-    g.fillStyle = lime;
-    g.fillRect(0, h - 11, w, 7);
     badge(g, w / 2 - 105, h / 2 - 5, 34);
     g.fillStyle = lime;
     g.font = wogFont(56);
@@ -192,6 +245,87 @@ function priceTexture() {
   });
 }
 
+// The pumps' numbers, 1 to 6: a white plate edged in lime, the number in
+// green, side by side.
+function pumpNumberTexture() {
+  return canvasTexture(384, 64, (g, w, h) => {
+    for (let i = 0; i < 6; i++) {
+      const x = i * 64;
+      g.fillStyle = lime;
+      g.fillRect(x, 0, 64, h);
+      g.fillStyle = '#ffffff';
+      g.fillRect(x + 5, 5, 54, h - 10);
+      g.fillStyle = '#0b6e2b';
+      g.font = wogFont(42);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(String(i + 1), x + 32, h / 2 + 2);
+    }
+  });
+}
+
+// What shows through the shop's glass: a lit ceiling, shelves of goods, the
+// café's counter with its menu boards and the window's mullions.
+function shopInteriorTexture() {
+  return canvasTexture(1024, 192, (g, w, h) => {
+    let seed = 7;
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const back = g.createLinearGradient(0, 0, 0, h);
+    back.addColorStop(0, '#f4efe2');
+    back.addColorStop(0.55, '#d9d2c2');
+    back.addColorStop(1, '#8d877c');
+    g.fillStyle = back;
+    g.fillRect(0, 0, w, h);
+    // Light strips along the ceiling.
+    g.fillStyle = '#ffffff';
+    for (let x = 30; x < w; x += 120) g.fillRect(x, 8, 70, 6);
+    // Shelves of goods along the left two thirds.
+    const goods = ['#d23b2e', '#f2c230', '#2f7fd0', '#109b3c', '#f08a24', '#7b3fa0', '#ffffff'];
+    for (let x = 20; x < 610; x += 150)
+      for (let row = 0; row < 4; row++) {
+        const y = 60 + row * 30;
+        g.fillStyle = '#5b5f63';
+        g.fillRect(x, y + 22, 128, 4);
+        for (let px = x + 2; px < x + 124; px += 7 + random() * 6) {
+          g.fillStyle = goods[Math.floor(random() * goods.length)];
+          const ph = 10 + random() * 12;
+          g.fillRect(px, y + 22 - ph, 5 + random() * 3, ph);
+        }
+      }
+    // The café: menu boards over a green counter, a coffee machine.
+    g.fillStyle = '#1c2024';
+    g.fillRect(660, 40, 320, 54);
+    g.fillStyle = lime;
+    g.font = wogFont(22);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('WOG CAFE', 740, 67);
+    g.fillStyle = '#e8e2d0';
+    for (let i = 0; i < 4; i++) g.fillRect(830 + (i % 2) * 70, 52 + Math.floor(i / 2) * 20, 56, 8);
+    g.fillStyle = green;
+    g.fillRect(650, 132, 350, 60);
+    g.fillStyle = lime;
+    g.fillRect(650, 132, 350, 5);
+    g.fillStyle = '#2a2d31';
+    g.fillRect(700, 108, 40, 26);
+    g.fillRect(880, 112, 60, 22);
+    // People: one at the counter, one by the shelves.
+    g.fillStyle = 'rgba(40, 44, 50, 0.85)';
+    for (const [x, s] of [
+      [790, 1],
+      [330, 0.95],
+    ]) {
+      g.beginPath();
+      g.arc(x, 110 - 22 * s, 9 * s, 0, Math.PI * 2);
+      g.fill();
+      g.fillRect(x - 12 * s, 110 - 12 * s, 24 * s, 90);
+    }
+    // The window's mullions.
+    g.fillStyle = '#2e3236';
+    for (let x = 0; x <= w; x += w / 9) g.fillRect(x - 3, 0, 6, h);
+  });
+}
+
 function shopSignTexture() {
   return canvasTexture(512, 64, (g, w, h) => {
     g.fillStyle = green;
@@ -200,7 +334,8 @@ function shopSignTexture() {
     g.font = wogFont(32);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText('WOG CAFE · MARKET · 24', w / 2, h / 2 + 2);
+    g.fillText('WOG CAFE · MARKET · 24', w / 2 + 24, h / 2 + 2);
+    badge(g, 46, h / 2, 24);
   });
 }
 
@@ -210,17 +345,40 @@ function station() {
   const kit = new Kit(),
     // The slab and its paint, apart: they cast no shadow (a shadow of the
     // forecourt laid on the forecourt flickered).
-    ground = new Kit();
+    ground = new Kit(),
+    // What glows: the lime strips and the canopy's downlights.
+    glow = new Kit();
   const { length, from, depth } = fuelStationPlace;
   // The forecourt: a slab of concrete, thin so the car's wheels sit on it.
   // (Five millimetres: the car's wheels stand on the land beneath, and a
   // thicker slab hid the tyres' feet.)
-  ground.box(length, 0.005, depth, 0, 0, from + depth / 2, 0x9a9ea2);
+  // (In strips two metres long: the land rises and falls along the road,
+  // and one long slab drawn straight between its ends sank into it on a
+  // crest.)
+  for (let a = -length / 2; a < length / 2; a += 2)
+    ground.box(2, 0.005, depth, a + 1, 0, from + depth / 2, 0x9a9ea2);
+  // And all round it, concrete as far as the station's ground goes: behind
+  // the shop and either side, down to the ways on and off (and the barrier
+  // along the way off). In strips, so it lies on the land's rise and fall.
+  const { along: apronAlong, depth: apronDepth } = stationApron,
+    back = from + depth;
+  for (let a = -apronAlong; a < apronAlong; a += 2)
+    ground.box(2, 0.005, apronDepth - back, a + 1, 0, (back + apronDepth) / 2, 0x9a9ea2);
+  const half = forecourtWay.width / 2;
+  for (const side of [-1, 1])
+    for (let a = length / 2; a < apronAlong; a += 1) {
+      const u = side * (a + 0.5);
+      const barred = wayBarriers.some(([p, q]) => u > p - 1 && u < q + 1);
+      const near =
+        Math.max(wayDepth(u - 0.5), wayDepth(u + 0.5)) +
+        (barred ? wayBarrierOut + 0.4 : half + 0.35);
+      if (near < back - 0.5)
+        ground.box(1.02, 0.005, back - near, u, 0, (near + back) / 2, 0x9a9ea2);
+    }
   // The way on from the service lane and off again, where it runs off the
   // forecourt: asphalt along its curve from the lane's edge, a kerb along
   // each side, and a steel barrier along the outside of the way off, so the
   // way on and the way back to the motorway read at a glance.
-  const half = forecourtWay.width / 2;
   const stretches = [
     [forecourtWay.turnIn[0] - 4, -length / 2 + 0.5],
     [length / 2 - 0.5, forecourtWay.turnOut[1] + 4],
@@ -314,6 +472,9 @@ function station() {
           kit.add(hose, 0x22252a, new THREE.Matrix4().setPosition(px + dx, 1.0, fz + face * 0.03));
         }
       }
+      // Its number on a plate above it (see below), on a short stalk.
+      kit.box(0.06, 0.3, 0.06, px, 2.08, pumpRow, 0x8c9297);
+      kit.box(0.54, 0.54, 0.05, px, 2.36, pumpRow, 0xe9ee1c);
     }
     // Bollards at the islands' ends, and a bin.
     for (const bx of [x - 2.9, x + 2.9]) kit.cylinder(0.11, 0.9, bx, 0.015, pumpRow, 0xf2c230);
@@ -325,13 +486,50 @@ function station() {
     for (const z of [pumpRow - 4.4, pumpRow + 4.4]) {
       kit.box(0.45, 5.4, 0.45, x, 0, z, 0xeef0f2);
       kit.box(0.55, 2.8, 0.55, x, 0, z, brandGreen);
-      kit.box(0.57, 0.06, 0.57, x, 2.8, z, 0xe9ecef);
+      glow.box(0.58, 0.08, 0.58, x, 2.8, z, 0xe9ee1c);
+    }
+  // The pumps' numbers: a plate each way on each dispenser.
+  const plates = [];
+  pumpIslands.forEach((x, i) =>
+    [x - 1.3, x + 1.3].forEach((px, j) => {
+      for (const face of [-1, 1]) {
+        const plate = new THREE.PlaneGeometry(0.5, 0.5);
+        const uv = plate.attributes.uv;
+        for (let k = 0; k < uv.count; k++) uv.setX(k, (2 * i + j + uv.getX(k)) / 6);
+        if (face < 0) plate.rotateY(Math.PI);
+        plate.translate(px, 2.63, pumpRow + face * 0.03);
+        plates.push(plate);
+      }
+    })
+  );
+  const numbers = new THREE.MeshStandardMaterial({
+    map: pumpNumberTexture(),
+    roughness: 0.5,
+    emissive: 0xffffff,
+    emissiveIntensity: 0,
+  });
+  numbers.emissiveMap = numbers.map;
+  const numberPlates = new THREE.Mesh(mergeGeometries(plates), numbers);
+  numberPlates.name = 'Fuel station pump numbers';
+  group.add(numberPlates);
+  // The canopy's lit lime strip along its foot all round, and its
+  // downlights: over each lane and along each side.
+  glow.box(30.08, 0.14, 0.06, 0, 5.4, pumpRow - 6.02, 0xe9ee1c);
+  glow.box(30.08, 0.14, 0.06, 0, 5.4, pumpRow + 6.02, 0xe9ee1c);
+  for (const end of [-1, 1]) glow.box(0.06, 0.14, 12.08, end * 15.02, 5.4, pumpRow, 0xe9ee1c);
+  for (let x = -13.5; x <= 13.5; x += 4.5)
+    for (const dz of [-5.1, -pumpLane, pumpLane, 5.1]) {
+      const disc = new THREE.CircleGeometry(dz === -5.1 || dz === 5.1 ? 0.16 : 0.22, 14);
+      disc.rotateX(Math.PI / 2);
+      glow.add(disc, 0xffffff, new THREE.Matrix4().setPosition(x, 5.393, pumpRow + dz));
     }
   // The shop: walls, a flat roof with a parapet, a glass front (see below)
   // and a door frame.
   const shopZ = from + depth - 6.5;
   kit.box(18, 4.2, 9, 0, 0, shopZ + 2.5, 0xe8e6e0);
   kit.box(18.4, 0.6, 9.4, 0, 4.2, shopZ + 2.5, 0x2e3236);
+  // (A lime strip lit along the parapet's foot.)
+  glow.box(18.44, 0.1, 0.05, 0, 4.2, shopZ - 2.23, 0xe9ee1c);
   kit.box(0.3, 4.2, 0.3, -9.05, 0, shopZ - 2.05, 0x2e3236);
   kit.box(0.3, 4.2, 0.3, 9.05, 0, shopZ - 2.05, 0x2e3236);
   // The door in the glass front: its frame and handles.
@@ -364,7 +562,26 @@ function station() {
   solid.name = 'Fuel station';
   solid.castShadow = solid.receiveShadow = true;
   group.add(solid);
-  const forecourt = new THREE.Mesh(ground.geometry(), solid.material);
+  const lit = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const lights = new THREE.Mesh(glow.geometry(), lit);
+  lights.name = 'Fuel station lights';
+  group.add(lights);
+  // (Drawn over the land beneath it, which at a glancing angle showed
+  // through the thin slab as grass.)
+  const forecourt = new THREE.Mesh(
+    ground.geometry(),
+    addSurfaceDetail(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.75,
+        metalness: 0.05,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -4,
+      }),
+      { joints: 4.5 }
+    )
+  );
   forecourt.name = 'Fuel station forecourt';
   forecourt.receiveShadow = true;
   forecourt.userData.noShadow = true;
@@ -399,22 +616,29 @@ function station() {
   canopy.name = 'Fuel station canopy';
   group.add(canopy);
   // The shop's glass front and its sign; the windows glow at night.
+  // (The shop inside seen through it, lit by day too, brighter at night.)
   const glass = new THREE.MeshStandardMaterial({
-    color: 0x22303a,
+    map: shopInteriorTexture(),
+    color: 0x9aa6ae,
     roughness: 0.08,
-    metalness: 0.4,
-    emissive: 0xffe2b0,
-    emissiveIntensity: 0,
+    metalness: 0.25,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.2,
   });
+  glass.emissiveMap = glass.map;
   const front = new THREE.Mesh(new THREE.PlaneGeometry(17.4, 3.2), glass);
   front.rotation.y = Math.PI;
   // (Clear of the wall by a few centimetres, so the two never flicker.)
   front.position.set(0, 1.9, shopZ - 2.06);
   front.name = 'Fuel station shop window';
-  const sign = new THREE.Mesh(
-    new THREE.PlaneGeometry(14, 1.1),
-    new THREE.MeshStandardMaterial({ map: shopSignTexture(), roughness: 0.5 })
-  );
+  const shopSign = new THREE.MeshStandardMaterial({
+    map: shopSignTexture(),
+    roughness: 0.5,
+    emissive: 0xffffff,
+    emissiveIntensity: 0,
+  });
+  shopSign.emissiveMap = shopSign.map;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(14, 1.1), shopSign);
   sign.rotation.y = Math.PI;
   sign.position.set(0, 3.85, shopZ - 2.1);
   group.add(front, sign);
@@ -449,7 +673,7 @@ function station() {
   pool.name = 'Fuel station light pool';
   pool.visible = false;
   group.add(pool);
-  return { group, underside, glass, pool, fascia };
+  return { group, underside, glass, pool, fascia, lit, numbers, shopSign };
 }
 
 function priceSign() {
@@ -485,7 +709,7 @@ function priceSign() {
 }
 
 export function setupFuelStation(scene) {
-  const { group, underside, glass, pool, fascia } = station();
+  const { group, underside, glass, pool, fascia, lit, numbers, shopSign } = station();
   scene.add(group);
   const sign = priceSign();
   scene.add(sign.group);
@@ -515,11 +739,15 @@ export function setupFuelStation(scene) {
       const signAt = u + priceSignPlace.along;
       sign.group.position.set(signAt, 0, roadCenterZ(signAt) + edge + priceSignPlace.out);
       sign.group.rotation.y = -Math.atan(roadCenterSlope(signAt));
-      underside.emissiveIntensity = 0.9 * night;
+      underside.emissiveIntensity = 0.6 * night;
       fascia.emissiveIntensity = 0.75 * night;
+      // The strips and downlights: bright paint by day, lamps at night.
+      lit.color.setScalar(0.9 + 0.8 * night);
+      numbers.emissiveIntensity = 0.55 * night;
+      shopSign.emissiveIntensity = 0.6 * night;
       pool.visible = night > 0.02;
       pool.material.opacity = 0.55 * night;
-      glass.emissiveIntensity = 0.55 * night;
+      glass.emissiveIntensity = 0.2 + 0.6 * night;
       sign.face.emissiveIntensity = 0.5 * night;
       for (const s of shadows) s.update(sun, strength);
     },

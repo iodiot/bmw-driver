@@ -36,7 +36,7 @@ test('Smooth driving, hard braking and cornering give no jolt', () => {
   assert.equal(drive(turning, 3, { left: true, cruiseSpeed: 20 }).events, 0);
 });
 
-test('A pothole under a wheel jolts the body and the camera; a speed bump too', () => {
+test('A pothole under a wheel jolts the body and the camera', () => {
   const hole = obstacles.find((o) => o.h < 0 && o.l > 1);
   const sim = new DrivingSimulation(undefined, road);
   sim.reset(25);
@@ -47,12 +47,4 @@ test('A pothole under a wheel jolts the body and the camera; a speed bump too', 
   const hit = drive(sim, 2, { cruiseSpeed: 25, steerAngle: 0 });
   assert.ok(hit.events >= 1, 'jolted');
   assert.ok(hit.peak > 0.004, `the body moves visibly (${hit.peak})`);
-  const bump = obstacles.find((o) => o.w > 10);
-  const over = new DrivingSimulation(undefined, road);
-  over.reset(15);
-  const bx = bump.x - 20 + 600;
-  over.x = bx;
-  over.z = roadCenterZ(bx);
-  over.heading = -Math.atan(roadCenterSlope(bx));
-  assert.ok(drive(over, 3, { cruiseSpeed: 15, steerAngle: 0 }).events >= 1);
 });

@@ -290,8 +290,19 @@ function intoLanes(list) {
 const anyObstacles = intoLanes(
   roadSeed ? drawnObstacles(seededRandom(roadSeed, 2)) : originalObstacles
 );
-// A real highway has no speed bumps: on the route only the potholes are left.
-export const obstacles = route ? anyObstacles.filter((o) => o.h < 0) : anyObstacles;
+// No speed bumps on a motorway: the endless road keeps its potholes and
+// humps in the lanes, the route only its potholes.
+export const obstacles = anyObstacles.filter((o) => (route ? o.h < 0 : o.w < 5));
+// Speed bumps only where the traffic must slow anyway: two across the
+// carriageway on the way into each of the route's checkpoints (at their
+// places, not repeating along the road).
+export const checkpointBumps = Object.freeze(
+  (route?.checkpoints ?? []).flatMap((at) =>
+    [at - 80, at - 55].map((x) =>
+      Object.freeze({ x, z: 0, l: 1.5, w: 2 * roadEdge + 0.4, h: 0.07, fixed: true })
+    )
+  )
+);
 // The original straight test track: centre-lane bumps and holes only, two
 // 3.3 m speed bumps, no curves and no guardrails. Vehicle tests use it to
 // check the car itself, independent of the road layout.
@@ -324,8 +335,10 @@ export function potholeDepth(o, u, v) {
 function heightOf(list, x, lateral) {
   let height = 0;
   for (const o of list) {
-    const dx =
-      ((((x - o.x + roadPeriod / 2) % roadPeriod) + roadPeriod) % roadPeriod) - roadPeriod / 2;
+    // (A fixed one stands at its place; the rest repeat every period.)
+    const dx = o.fixed
+      ? x - o.x
+      : ((((x - o.x + roadPeriod / 2) % roadPeriod) + roadPeriod) % roadPeriod) - roadPeriod / 2;
     if (o.h < 0) {
       height += o.h * potholeDepth(o, dx / (o.l / 2), (lateral - o.z) / (o.w / 2));
       continue;
@@ -340,7 +353,8 @@ function heightOf(list, x, lateral) {
   return height;
 }
 export function roadHeight(x, z) {
-  return heightOf(obstacles, x, roadLateral(x, z));
+  const lateral = roadLateral(x, z);
+  return heightOf(obstacles, x, lateral) + heightOf(checkpointBumps, x, lateral);
 }
 export function testTrackHeight(x, z) {
   return heightOf(testTrackObstacles, x, z);
@@ -437,7 +451,7 @@ const f = (n) => Number(n).toFixed(6);
 // skip the obstacles (most of the ground is verge and field).
 export const obstacleReach = Math.max(
   0,
-  ...obstacles.map((o) => Math.abs(o.z) + (o.w / 2) * (o.h < 0 ? 1.3 : 1))
+  ...[...obstacles, ...checkpointBumps].map((o) => Math.abs(o.z) + (o.w / 2) * (o.h < 0 ? 1.3 : 1))
 );
 export const roadProfileGLSL = `
 ${terrainGLSL}
@@ -516,6 +530,19 @@ float roadHeight(vec2 p) {
     }
   }`;
    })
+   .join('\n')}
+ ${checkpointBumps
+   .map(
+     (o) => `{
+    float dx = p.x - ${f(o.x)};
+    if (abs(dx) < ${f(o.l / 2)}) {
+      roadTouched = 1.;
+      float u = abs(dx) / ${f(o.l / 2)};
+      float v = abs(lateral - (${f(o.z)})) / ${f(o.w / 2)};
+      if (v < 1.) h += ${f(o.h)} * (.5 + .5 * cos(3.14159265359 * u)) * (1. - smoothstep(.72, 1., v));
+    }
+  }`
+   )
    .join('\n')}
   return h;
 }

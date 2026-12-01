@@ -59,8 +59,8 @@ test('Obstacles sit in every lane and follow the curving road', () => {
       obstacles.some((o) => Math.abs(o.z - lane) < 1.2 && o.w < 2),
       `lane ${lane} has its own bumps or holes`
     );
-  const bumps = obstacles.filter((o) => o.w > 10);
-  assert.equal(bumps.length, 2, 'Two speed bumps span the full carriageway');
+  // No speed bumps across a motorway.
+  assert.equal(obstacles.filter((o) => o.w > 5).length, 0);
   // A pothole far down the road is found at its lateral offset from the centre.
   const hole = obstacles.find((o) => o.h < 0 && o.z < -4);
   const x = hole.x + 120 * 20;
@@ -140,7 +140,7 @@ test('The country road has no rails: a car can drive off it into the field', () 
   assert.ok(roadLateral(sim.x, sim.z) > separation + 6, 'It left the track for the field');
 });
 
-test('The minimap shows the road ahead, the next curve and the next speed bump', () => {
+test('The minimap shows the road ahead and the next curve; no speed bump on the open road', () => {
   const sim = new DrivingSimulation(undefined, guardedRoad);
   const [cx, cy] = toMinimap(sim, sim.x, sim.z, 120, 140);
   assert.equal(cx, 60);
@@ -149,8 +149,7 @@ test('The minimap shows the road ahead, the next curve and the next speed bump',
   assert.ok(ahead < cy, 'The road ahead is drawn upward');
   const curve = nextCurve(0);
   assert.ok(curve && curve.distance > 0 && ['left', 'right'].includes(curve.direction));
-  assert.equal(nextSpeedBump(0), 36);
-  assert.equal(nextSpeedBump(40), 50);
+  assert.equal(nextSpeedBump(0), Infinity);
   // True on the road; the country road comes closer.
   assert.equal(drawnLateral(3.6), 3.6);
   assert.ok(drawnLateral(42) < 30 && drawnLateral(-42) === -drawnLateral(42));
@@ -254,13 +253,9 @@ test('Self-driving cruises up to the set speed and hands over on a pedal', () =>
   assert.ok(sim.speed < before - 3);
 });
 
-test('Self-driving slows to 50 km/h over each full-width speed bump', async () => {
+test('On the open road nothing slows the self-driving car for bumps', async () => {
   const { bumpSpeed } = await import('../public/lane-keeping.js');
-  // Bumps span x 35.25…36.75 and 86.8…93.2 in every 120 m.
-  assert.ok(Math.abs(bumpSpeed(35) - 13.9) < 1e-9, 'On the bump');
-  assert.ok(Math.abs(bumpSpeed(90 + 120) - 13.9) < 1e-9, 'On the speed table');
-  assert.ok(bumpSpeed(0) > 18, 'Well before the bump it may go faster');
-  assert.ok(bumpSpeed(20) < bumpSpeed(0), 'and slows on the approach');
+  for (const x of [0, 35, 90, 210]) assert.equal(bumpSpeed(x), Infinity);
 });
 
 test('Guardrails stop a car coming from the field too', () => {

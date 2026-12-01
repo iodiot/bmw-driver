@@ -31,7 +31,7 @@ import { RunTimer, describeRun } from './runs.js';
 import { setupSpeedCameras, camerasPassed, fineFor, cameraSpeed } from './speed-cameras.js';
 import { setupPowerLines } from './power-lines.js';
 import { setupBusStops } from './bus-stops.js';
-import { FuelTank, atPump, fuelPrice, setupFuelStation } from './fuel-station.js';
+import { FuelTank, atPump, fuelPrice, setupFuelStation, startingLitres } from './fuel-station.js';
 import { setupVillage } from './village.js';
 import { setupRouteLand } from './route-land.js';
 import { checkpointAt, checkpointSpeed, setupCheckpoints, slalomLat } from './checkpoints.js';
@@ -306,7 +306,7 @@ const routeSignsView = route ? setupRouteSigns(scene, route) : null;
 const routeCard = route ? setupRouteCard(document.body, route) : null;
 // The car's tank: it empties as the car drives and fills at a pump, a
 // meter showing the litres and the cost running up meanwhile.
-let fuelTank = new FuelTank(),
+let fuelTank = new FuelTank(startingLitres()),
   fuelDistance = 0;
 // Drift points (with DSC off, T): a meter while a drift lasts.
 const drift = new DriftScore();
@@ -1007,7 +1007,7 @@ function restart(x = 0) {
   routeTime = 0;
   arrived = false;
   sim.reset();
-  fuelTank = new FuelTank();
+  fuelTank = new FuelTank(startingLitres());
   fuelDistance = 0;
   cameraFollowHeading = 0;
   keptLane = null;
@@ -1139,7 +1139,9 @@ addEventListener('keydown', (e) => {
     return;
   }
   const action = actions[e.code];
-  if (action) {
+  // (Not in a shortcut: Cmd+Shift+4 for a screenshot is no handbrake, and
+  // it leaves the autopilot on.)
+  if (action && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     held.add(e.code);
     keyInput[action] = true;
@@ -1149,6 +1151,13 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => {
   if (e.code === 'KeyG') setHorn(false);
+  // A Mac sends no keyup for keys let go while Cmd is down: on letting go
+  // of Cmd, none is taken as still held.
+  if (e.key === 'Meta') {
+    held.clear();
+    for (const k of Object.keys(keyInput)) keyInput[k] = false;
+    return;
+  }
   const action = actions[e.code];
   if (action) {
     e.preventDefault();
@@ -1405,8 +1414,8 @@ function chasedBy() {
   return behind > -10 && behind < escapeRange ? chaser : null;
 }
 // A stop for fuel on autopilot (see pit-stop.js): the station's middle, and
-// whether it is filling and has filled. Taken with under nine tenths of a
-// tank, at the next service area some way ahead.
+// whether it is filling and has filled. Taken when the tank is low, at the
+// next service area some way ahead.
 let pit = null;
 function planPit() {
   if (pit || escaping || fuelTank.litres >= pitStop.below * fuelTank.capacity) return;

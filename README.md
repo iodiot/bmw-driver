@@ -13,7 +13,7 @@ A real-time driving simulation of a BMW M5 F10 in the browser, built on plain Th
 - **Real route**: the N-08 from Dnipro to Zaporizhzhia, rebuilt from OpenStreetMap and SRTM data. It has the real bends, heights, villages, buildings, fuel stations and two police checkpoints.
 - **Vehicle physics**: tyre slip and grip, per-wheel suspension loads, a seven-speed M DCT, DSC, brakes that heat up, and dents and scratches where the car hits something.
 - **Traffic**: an intelligent-driver model with lane changes, police chases and pull-overs. Vehicles are instanced meshes, so all the traffic takes a few dozen draw calls.
-- **Autopilot**: lane keeping, curve-speed planning, overtaking, slowing through checkpoints and stopping at a fuel station to refuel.
+- **Autopilot**: lane keeping, curve-speed planning, overtaking, slowing through checkpoints and stopping to refuel when the tank runs low (it starts with a random amount).
 - **World**: time of day, rain, snow, fog and storms, headlight light patterns, projected sun shadows, a road-ahead minimap and door mirrors.
 - **Sound**: a recorded V8 with synthesised road, wind and passing-car noise, and live Ukrainian radio.
 - **Capture**: a photo, or a 10 s, 30 s or one-minute video with sound.
@@ -49,7 +49,7 @@ npm run format:check   # Prettier
 - **R**: restart. **Space**: pause.
 - Touch and gamepad are supported.
 
-URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?paused=1`.
+URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?fuel=40` (litres at the start), `?paused=1`.
 
 ## Layout
 

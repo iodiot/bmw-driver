@@ -1,4 +1,11 @@
-import { roadCenterZ, roadLateral, roadLanes, obstacles, roadPeriod } from './road-profile.js';
+import {
+  roadCenterZ,
+  roadLateral,
+  roadLanes,
+  obstacles,
+  roadPeriod,
+  checkpointBumps,
+} from './road-profile.js';
 
 const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
@@ -86,6 +93,12 @@ export function bumpSpeed(x, { over = 13.9, braking = 2.2 } = {}) {
     // From a few metres before the bump's start to its far edge.
     const d = (((o.x - o.l / 2 - 3 - x) % roadPeriod) + roadPeriod) % roadPeriod;
     distance = Math.min(distance, d > roadPeriod - o.l - 3 ? 0 : d);
+  }
+  // (And the fixed ones before the route's checkpoints.)
+  for (const o of checkpointBumps) {
+    const d = o.x - o.l / 2 - 3 - x;
+    if (d < -(o.l + 3)) continue;
+    distance = Math.min(distance, Math.max(0, d));
   }
   return Math.sqrt(over * over + 2 * braking * distance);
 }

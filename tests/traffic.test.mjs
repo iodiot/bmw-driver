@@ -34,9 +34,10 @@ test('Traffic flows round a car at motorway pace without anyone running into any
   let x = 0,
     speed = 25;
   traffic.reset(x, 0);
-  assert.equal(traffic.vehicles.length, trafficLayout.count);
+  assert.equal(traffic.vehicles.filter((v) => !v.parked).length, trafficLayout.count);
   const dt = 1 / 30;
-  let changes = 0;
+  let changes = 0,
+    parkedSeen = false;
   for (let t = 0; t < 240; t += dt) {
     const leader = traffic.leaderFor(x, 0);
     speed = Math.max(0, speed + Traffic.acceleration(speed, 25, leader, false) * dt);
@@ -45,9 +46,12 @@ test('Traffic flows round a car at motorway pace without anyone running into any
     traffic.step(dt, { x, lat: 0, speed });
     for (const v of traffic.vehicles)
       if (before.has(v.id) && before.get(v.id) !== v.lane) changes++;
-    const hit = overlaps(traffic.vehicles);
+    // (Not the cars parked at the fuel stations it passes.)
+    const moving = traffic.vehicles.filter((v) => !v.parked);
+    parkedSeen ||= moving.length < traffic.vehicles.length;
+    const hit = overlaps(moving);
     assert.equal(hit, null, hit && `${hit[0].type} and ${hit[1].type} at ${hit[0].x.toFixed(1)}`);
-    for (const v of traffic.vehicles) {
+    for (const v of moving) {
       // Lorries never take the left lane.
       if (v.lorry) assert.ok(v.lat > roadLanes[0] + 1);
       assert.ok(Math.abs(v.lat) < 4, 'on the carriageway');
@@ -58,7 +62,12 @@ test('Traffic flows round a car at motorway pace without anyone running into any
       );
     }
   }
-  assert.equal(traffic.vehicles.length, trafficLayout.count, 'kept topped up round the car');
+  assert.equal(
+    traffic.vehicles.filter((v) => !v.parked).length,
+    trafficLayout.count,
+    'kept topped up round the car'
+  );
+  assert.ok(parkedSeen, 'cars parked at the stations it passes');
   assert.ok(changes > 5, `vehicles overtake and keep right (${changes} lane changes)`);
 });
 

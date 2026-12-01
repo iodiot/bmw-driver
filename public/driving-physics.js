@@ -352,6 +352,16 @@ export class DrivingSimulation {
       this.speed = Math.max(0, this.speed - extraRolling * 9.81 * (1 + this.speed / 40) * dt);
     // Up a hill gravity holds the car back, down one it runs on.
     this.speed = clamp(this.speed - 9.81 * this.gradeAhead() * dt, 0, m5Specifications.topSpeed);
+    // Self-driving to a stop: near it, held on the brake to a standstill
+    // (easing toward nothing, it crept on at a walk; and on a slope it
+    // rolled).
+    if (
+      Number.isFinite(input.cruiseSpeed) &&
+      !this.pedalUsed &&
+      input.cruiseSpeed < 0.05 &&
+      this.speed < 0.8
+    )
+      this.speed = Math.max(0, this.speed - (input.cruiseBrake ?? 2.5) * dt);
     if (input.brake)
       this.brakeEnergy +=
         0.5 * m5Specifications.mass * (previousSpeed * previousSpeed - this.speed * this.speed);

@@ -35,10 +35,21 @@ test('The forecourt is paved and the car fills up beside a pump', () => {
   );
 });
 
-test('The car sets off nearly empty: the first fuel station is worth a stop', () => {
-  const tank = new FuelTank();
-  assert.equal(tank.litres, 10);
-  assert.ok(tank.rangeKm < 80);
+test('The car sets off with a random tank: nearly empty half the time, else plenty', async () => {
+  const { startingLitres } = await import('../public/fuel-station.js');
+  const { pitStop } = await import('../public/pit-stop.js');
+  const goes = (litres) => litres < pitStop.below * new FuelTank().capacity;
+  let n = 0;
+  const seq =
+    (...v) =>
+    () =>
+      v[n++ % v.length];
+  assert.ok(goes(startingLitres(seq(0.1, 0), '')), 'Low: it stops at the first station');
+  assert.ok(goes(startingLitres(seq(0.1, 1), '')));
+  assert.ok(!goes(startingLitres(seq(0.9, 0), '')), 'Plenty: it drives past');
+  assert.ok(startingLitres(seq(0.9, 1), '') <= 80);
+  assert.equal(startingLitres(Math.random, '?fuel=40'), 40);
+  assert.equal(new FuelTank().litres, 10);
 });
 
 test('The tank burns about 14 L/100 km and fills at the pump', () => {

@@ -22,8 +22,9 @@ export const pitStop = Object.freeze({
   forecourt: 5,
   braking: 2.2,
   stopping: 1.6,
-  // It goes for fuel with less than this share of a tank.
-  below: 0.9,
+  // It goes for fuel with less than this share of a tank (28 L, some
+  // 200 km).
+  below: 0.35,
 });
 
 // Where a station's service lane leaves the motorway, from the station's

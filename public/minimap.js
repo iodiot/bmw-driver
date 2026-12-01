@@ -5,6 +5,7 @@ import {
   roadLanes,
   roadPeriod,
   obstacles,
+  checkpointBumps,
   branchOffset,
   fuelStationPlace,
   servicesBetween,
@@ -104,6 +105,8 @@ export function nextSpeedBump(x) {
     const d = (((o.x - x) % roadPeriod) + roadPeriod) % roadPeriod;
     best = Math.min(best, d);
   }
+  // (And the fixed ones before the route's checkpoints.)
+  for (const o of checkpointBumps) if (o.x >= x) best = Math.min(best, o.x - x);
   return best;
 }
 

@@ -1298,7 +1298,9 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
         // In the tunnel, darker than the daylight the scene is lit by.
         const cover = Math.max(0, tunnelCover(v.x, v.lat) - playerCover);
         const shade = 1 - 0.75 * cover;
-        const lamps = Math.max(night, tunnelCover(v.x, v.lat) > 0.1 ? 1 : 0);
+        // (A car parked at a fuel station has its lamps off.)
+        const lamps =
+          v.parked && !v.police ? 0 : Math.max(night, tunnelCover(v.x, v.lat) > 0.1 ? 1 : 0);
         const braking = v.accel < -1.2;
         // No sun shadow in the tunnel or in a bridge's shade.
         const sunlit =

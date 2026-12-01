@@ -1,4 +1,4 @@
-import { obstacles, roadLateral, roadPeriod } from './road-profile.js';
+import { checkpointBumps, obstacles, roadLateral, roadPeriod } from './road-profile.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const smooth = (a, b, value) => {
@@ -252,6 +252,9 @@ export function obstacleAt(x, lateral, list = obstacles) {
       ((((x - o.x + roadPeriod / 2) % roadPeriod) + roadPeriod) % roadPeriod) - roadPeriod / 2;
     if (Math.abs(dx) < o.l / 2 && Math.abs(lateral - o.z) < o.w / 2) return o;
   }
+  if (list === obstacles)
+    for (const o of checkpointBumps)
+      if (Math.abs(x - o.x) < o.l / 2 && Math.abs(lateral - o.z) < o.w / 2) return o;
   return null;
 }
 

@@ -15,6 +15,8 @@ import {
   parkedSpots,
   slalomLat,
 } from './checkpoints.js';
+import { stationParking } from './fuel-station.js';
+import { fuelStationPlace, servicesBetween } from './road-profile.js';
 
 // Traffic on the motorway: cars, vans and lorries in the three lanes, all
 // going the car's way (the carriageway is one-way). Each keeps its own
@@ -227,50 +229,77 @@ export class Traffic {
     return this.vehicles.find((v) => v.police?.lights && !v.parked) ?? null;
   }
 
-  // The checkpoints' patrol cars, there while the car is near (inside the
-  // window the traffic is kept in, so they are not dropped and made again).
+  // The checkpoints' patrol cars and the cars parked at the fuel stations,
+  // there while the car is near (inside the window the traffic is kept in,
+  // so they are not dropped and made again).
   parkAtCheckpoints(x) {
-    for (const at of checkpoints) {
-      const near = at - x > -trafficLayout.behind + 40 && at - x < trafficLayout.ahead - 40;
-      parkedSpots(at).forEach((spot, i) => {
-        const key = `${at}:${i}`;
-        const index = this.vehicles.findIndex((v) => v.parked === key);
-        if (!near) {
-          if (index >= 0) this.vehicles.splice(index, 1);
-          return;
-        }
-        if (index >= 0) return;
-        const spec = vehicleTypes.police;
-        this.vehicles.push({
-          id: this.serial++,
-          type: 'police',
-          lorry: false,
-          length: spec.length,
-          width: spec.width,
-          x: spot.x,
-          lat: spot.lat,
-          lane: -1,
-          from: -1,
-          speed: 0,
-          desired: 0,
-          accel: 0,
-          latSpeed: 0,
-          yaw: spot.yaw,
-          crash: null,
-          change: null,
-          signal: 0,
-          clock: i * 0.37,
-          decide: 0,
-          sinceChange: 10,
-          hurried: 0,
-          camper: false,
-          colour: '#f3f4f5',
-          trailer: null,
-          parked: key,
-          police: { lights: true, chase: Infinity },
-        });
-      });
+    const near = (at) => at - x > -trafficLayout.behind + 40 && at - x < trafficLayout.ahead - 40;
+    for (const at of checkpoints)
+      this.keepParked(`${at}`, near(at), parkedSpots(at), () => ({
+        type: 'police',
+        colour: '#f3f4f5',
+        police: { lights: true, chase: Infinity },
+      }));
+    for (let i = this.vehicles.length - 1; i >= 0; i--) {
+      const v = this.vehicles[i];
+      if (v.parked?.startsWith?.('fuel ') && !near(v.x)) this.vehicles.splice(i, 1);
     }
+    const { at } = fuelStationPlace;
+    for (const o of servicesBetween(
+      x - trafficLayout.behind + 70,
+      x + trafficLayout.ahead - 70,
+      at
+    ))
+      this.keepParked(`fuel ${o}`, true, stationParking(o + at), ({ pick: choice }) => {
+        const type = ['hatch', 'sedan', 'suv', 'sedan', 'van'][Math.floor(choice * 5)];
+        return {
+          type,
+          colour: pick(type === 'van' ? vanPaints : paints, () => (choice * 997) % 1),
+          police: null,
+        };
+      });
+  }
+  // Keeps the vehicles parked at `spots` under the key `name` while `near`.
+  keepParked(name, near, spots, make) {
+    if (!near) {
+      for (let i = this.vehicles.length - 1; i >= 0; i--)
+        if (this.vehicles[i].parked?.startsWith?.(`${name}:`)) this.vehicles.splice(i, 1);
+      return;
+    }
+    spots.forEach((spot, i) => {
+      const key = `${name}:${i}`;
+      if (this.vehicles.some((v) => v.parked === key)) return;
+      const { type, colour, police } = make(spot);
+      const spec = vehicleTypes[type];
+      this.vehicles.push({
+        id: this.serial++,
+        type,
+        lorry: false,
+        length: spec.length,
+        width: spec.width,
+        x: spot.x,
+        lat: spot.lat,
+        lane: -1,
+        from: -1,
+        speed: 0,
+        desired: 0,
+        accel: 0,
+        latSpeed: 0,
+        yaw: spot.yaw,
+        crash: null,
+        change: null,
+        signal: 0,
+        clock: i * 0.37,
+        decide: 0,
+        sinceChange: 10,
+        hurried: 0,
+        camper: false,
+        colour,
+        trailer: null,
+        parked: key,
+        police,
+      });
+    });
   }
 
   // A patrol car behind the car (`player` {x, lat, speed}), lights on, in
@@ -375,6 +404,7 @@ export class Traffic {
       const at = x - 180 + this.random() * 760;
       this.place(at, player, true);
     }
+    this.parkAtCheckpoints(x);
   }
 
   // A new vehicle at x in a lane with room, or none.

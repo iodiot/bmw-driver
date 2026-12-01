@@ -107,8 +107,11 @@ test('Tyres squeal when sliding on asphalt, a wet road sprays, rails scrape', ()
 
 test('Wheels knock on speed bumps and potholes, harder when faster, and on rail strikes', () => {
   // A full-width speed bump at x = 36 and a pothole in a centre-lane wheel track at x = 49.
-  assert.ok(obstacleAt(36, 0).w > 5);
-  assert.ok(obstacleAt(36 + 120 * 3, -2.5).w > 5, 'Obstacles repeat along the road');
+  // (No speed bumps on the open road: a list with one, repeating.)
+  assert.equal(obstacleAt(36, 0), null);
+  const bump = [{ x: 36, z: 0, l: 1.5, w: 10.8, h: 0.085 }];
+  assert.ok(obstacleAt(36, 0, bump).w > 5);
+  assert.ok(obstacleAt(36 + 120 * 3, -2.5, bump).w > 5, 'Obstacles repeat along the road');
   assert.ok(obstacleAt(49, 0.81).h < 0);
   assert.equal(obstacleAt(42, 0), null);
   assert.equal(obstacleAt(36, 42), null, 'The country road has none');
