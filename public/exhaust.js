@@ -9,8 +9,12 @@ export const exhaustOutlets = [
 ];
 
 export class ExhaustSimulation {
-  constructor(random = Math.random, capacity = 512) {
+  // `heavy`: an engine burning oil, missing (see gbo.js): thick blue-grey
+  // smoke, billowing and lingering, and a puff with each stumble.
+  constructor(random = Math.random, capacity = 512, { heavy = false } = {}) {
     this.random = random;
+    this.heavy = heavy;
+    this.puffs = 0;
     this.particles = Array.from({ length: capacity }, () => ({
       position: new THREE.Vector3(),
       velocity: new THREE.Vector3(),
@@ -60,12 +64,19 @@ export class ExhaustSimulation {
         p.velocity.z += Math.cos(p.seed * 1.3 + p.age * 6) * 0.18 * h;
         p.position.addScaledVector(p.velocity, h);
         const t = p.age / p.life;
-        p.size = 0.045 + 0.48 * Math.pow(t, 1.3);
-        p.opacity = p.strength * THREE.MathUtils.smoothstep(p.age, 0, 0.06) * Math.pow(1 - t, 1.7);
+        p.size = this.heavy ? 0.18 + 2.6 * Math.pow(t, 0.6) : 0.045 + 0.48 * Math.pow(t, 1.3);
+        p.opacity =
+          p.strength *
+          THREE.MathUtils.smoothstep(p.age, 0, 0.06) *
+          Math.pow(1 - t, this.heavy ? 1.1 : 1.7);
       }
 
       // Four small jets merge into a translucent wake, rather than a dark smoke trail.
-      this.accumulator += (42 + this.load * 28) * h;
+      this.accumulator += (this.heavy ? 30 + this.load * 30 : 42 + this.load * 28) * h;
+      if (this.puffs > 0 && step === 0) {
+        this.accumulator += this.puffs;
+        this.puffs = 0;
+      }
       while (this.accumulator >= 1) {
         this.accumulator -= 1;
         const fraction = (step + 1) / steps;
@@ -78,11 +89,13 @@ export class ExhaustSimulation {
           p.velocity.y += 0.04 + this.random() * 0.06;
           p.velocity.z += (this.random() - 0.5) * 0.12;
           p.age = 0;
-          p.life = 1.15 + this.random() * 0.5;
+          p.life = this.heavy ? 2.6 + this.random() * 1.6 : 1.15 + this.random() * 0.5;
           p.seed = this.random() * 1000;
           p.size = 0.045;
           p.opacity = 0;
-          p.strength = (0.05 + this.load * 0.035) / (1 + speed * 0.025);
+          p.strength = this.heavy
+            ? (0.6 + this.load * 0.3) / (1 + speed * 0.006)
+            : (0.05 + this.load * 0.035) / (1 + speed * 0.025);
         }
       }
     }
@@ -94,8 +107,8 @@ export class ExhaustSimulation {
 // the body, fades out within 25 cm (the rear wheel arches start near -1.7).
 const exhaustRear = -2.3;
 
-export function setupExhaust(scene, rig) {
-  const simulation = new ExhaustSimulation();
+export function setupExhaust(scene, rig, { heavy = false } = {}) {
+  const simulation = new ExhaustSimulation(Math.random, heavy ? 768 : 512, { heavy });
   const count = simulation.particles.length;
   const geometry = new THREE.InstancedBufferGeometry();
   const quad = new THREE.PlaneGeometry(1, 1);
@@ -114,8 +127,8 @@ export function setupExhaust(scene, rig) {
   geometry.setAttribute('particleSeed', seeds);
   geometry.instanceCount = count;
 
-  const dayColor = new THREE.Color(0xb9c1c6);
-  const nightColor = new THREE.Color(0x73839a);
+  const dayColor = new THREE.Color(heavy ? 0x8e979f : 0xb9c1c6);
+  const nightColor = new THREE.Color(heavy ? 0x5c6676 : 0x73839a);
   const material = new THREE.ShaderMaterial({
     uniforms: { vaporColor: { value: dayColor.clone() } },
     transparent: true,
@@ -182,6 +195,10 @@ export function setupExhaust(scene, rig) {
   const vehicleVelocity = new THREE.Vector3();
 
   return {
+    // A burst of `n` puffs from each pipe (a stumble's smoke).
+    puff(n = 6) {
+      simulation.puffs += n;
+    },
     reset() {
       simulation.reset();
       opacities.array.fill(0);

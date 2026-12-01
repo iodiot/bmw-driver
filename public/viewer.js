@@ -54,6 +54,7 @@ import { RoadJolt } from './road-jolt.js';
 import { passingWhoosh, setupVehicleAudio } from './vehicle-audio.js';
 import { setupSkidMarks } from './skid-marks.js';
 import { setupLicensePlates } from './license-plates.js';
+import { Misfire, addGboTank, gboMode, gboPlate } from './gbo.js';
 import { setupContactShadow } from './contact-shadow.js';
 import { refineCarMaterials } from './car-materials.js';
 import { applyLook, loadLook, saveLook } from './car-look.js';
@@ -127,7 +128,11 @@ const vehicleAudio = setupVehicleAudio({
   sound: $('#sound'),
   volume: $('#volume'),
   status: $('#audio-status'),
+  misfire: gboMode,
 });
+// ?gbo: the engine missing (its shudder and smoke; its sound is the
+// audio's own).
+const misfire = gboMode ? new Misfire() : null;
 const settings = $('#settings');
 settings.addEventListener('toggle', () => {
   if (settings.open) clearInput();
@@ -1202,7 +1207,7 @@ new GLTFLoader().load(
       reversingLamps = setupReversingLamps(rig);
       rain.setHeadlights(headlights);
       headlights.setNight(lowBeamsOn || inTunnel);
-      exhaust = setupExhaust(scene, rig);
+      exhaust = setupExhaust(scene, rig, { heavy: gboMode });
       bodyWater = setupBodyWater(rig);
       carOpenings = setupCarOpenings(rig);
       bodyDirt = setupBodyDirt(rig, [
@@ -1212,7 +1217,8 @@ new GLTFLoader().load(
       ]);
       wipers = setupWipers(rig, bodyWater);
       brakes = setupBrakes(rig);
-      licensePlates = setupLicensePlates(rig);
+      licensePlates = setupLicensePlates(rig, gboMode ? { text: gboPlate } : undefined);
+      if (gboMode) addGboTank(rig);
       setupMirrors(rig);
       rearViewMirror = setupRearViewMirror(rig);
       applyMirrors();
@@ -1885,6 +1891,7 @@ renderer.setAnimationLoop((time) => {
     const pedals = sim.reversing
       ? { accelerate: Boolean(input.brake), brake: Boolean(input.accelerate) }
       : { accelerate: Boolean(input.accelerate), brake: Boolean(input.brake) };
+    if (misfire && driving && misfire.step(dt, sim.powertrain.rpm)) exhaust.puff();
     shiftShake.update(dt, sim.powertrain.gear, {
       enabled: driving && !reducedMotion.matches,
       accelerate: pedals.accelerate,
@@ -1931,8 +1938,13 @@ renderer.setAnimationLoop((time) => {
     camera.position.copy(controls.target).add(offset);
     // Potholes and bumps jolt the body and the camera (see road-jolt.js).
     roadJolt.update(dt, sim.wheels, { enabled: driving, speed: sim.speed });
-    rig.body.position.y = 0.55 + sim.heave + roadJolt.heave;
-    rig.body.rotation.set(sim.roll + roadJolt.roll, 0, sim.pitch + roadJolt.pitch);
+    const shudder = misfire && driving ? misfire.shake(sim.powertrain.rpm) : null;
+    rig.body.position.y = 0.55 + sim.heave + roadJolt.heave + (shudder?.heave ?? 0);
+    rig.body.rotation.set(
+      sim.roll + roadJolt.roll + (shudder?.roll ?? 0),
+      0,
+      sim.pitch + roadJolt.pitch
+    );
     // (Flashing them works whatever the assistant wants.)
     const beamClick = beamFlasher.step(dt);
     if (beamClick) vehicleAudio.tick(beamClick === 'on');

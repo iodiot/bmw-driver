@@ -4,6 +4,7 @@ import * as THREE from 'three';
 // on the N-08 (see tools/routes). It has its own link, the site's ?zp (the
 // /zp/ page sends there; ?route=n08 does the same, ?route=endless the
 // opposite), to send to friends; the endless road stays at the main one.
+// (?gbo drives it too, in a brother's car: see gbo.js.)
 //
 // x is the distance from the start, just past the first city's streets. The road's
 // centre line (z) follows the real bends, unbent into the game's shape, and
@@ -18,6 +19,7 @@ export function routeFor(pathname = '', search = '') {
   const asked = query.get('route');
   if (routes.includes(asked)) return asked;
   for (const [path, name] of Object.entries(routePaths)) if (query.has(path)) return name;
+  if (query.has('gbo')) return 'n08';
   const last = pathname.replace(/\/+$/, '').split('/').pop();
   return routePaths[last] ?? 'endless';
 }

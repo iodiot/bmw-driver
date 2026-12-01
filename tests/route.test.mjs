@@ -30,6 +30,8 @@ test('the route has its own link; the main page keeps the endless road', async (
   assert.equal(routeFor('/bmw-driver/zp/', ''), 'n08');
   assert.equal(routeFor('/bmw-driver/', '?zp&time=22'), 'n08');
   assert.equal(routeFor('/bmw-driver/', '?time=22&zp='), 'n08');
+  // The brother's car drives it too.
+  assert.equal(routeFor('/bmw-driver/', '?gbo'), 'n08');
   // The old drive's links lead to the endless road.
   assert.equal(routeFor('/bmw-driver/', '?kyiv'), 'endless');
   assert.equal(routeFor('/bmw-driver/', '?route=m06'), 'endless');

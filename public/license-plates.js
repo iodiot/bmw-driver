@@ -162,6 +162,21 @@ function glyph(ctx, ch, x, y, w, h, sw) {
   }
 }
 
+// Text the plate's own characters cannot spell (a joke plate, in Cyrillic)
+// is set in a bold font instead, narrowed to fit the field.
+const ownCharacters = (text) => [...text.replace(/\s+/g, '')].every((ch) => ch in glyphWidths);
+function freeText(ctx, text, left, right, height) {
+  ctx.save();
+  ctx.font = `700 ${glyphHeight / 0.72}px "Arial Narrow", Arial, Helvetica, sans-serif`;
+  const width = ctx.measureText(text).width;
+  ctx.translate((left + right) / 2, (height + glyphHeight) / 2);
+  ctx.scale(Math.min(1, (right - left - 12) / width), 1);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
 export function plateLayout(text) {
   const groups = text.trim().split(/\s+/);
   let width = 0;
@@ -216,6 +231,18 @@ export function drawUkrainianPlate(ctx, text = ukrainianPlate.text, scale = 4) {
   ctx.textBaseline = 'alphabetic';
   ctx.fillText('UA', band.x + band.w / 2, band.y + band.h - 15);
   // Characters, centred in the white field, with a faint stamped emboss.
+  if (!ownCharacters(text)) {
+    for (const [dx, dy, color] of [
+      [0.6, 0.8, '#0000002a'],
+      [-0.3, -0.4, '#ffffffa0'],
+      [0, 0, '#141518'],
+    ]) {
+      ctx.fillStyle = color;
+      freeText(ctx, text, band.x + band.w + dx, W - 2.4 + dx, H + 2 * dy);
+    }
+    ctx.restore();
+    return;
+  }
   const { glyphs, width } = plateLayout(text);
   const fieldLeft = band.x + band.w,
     left = fieldLeft + (W - 2.4 - fieldLeft - width) / 2,
@@ -246,6 +273,11 @@ export function drawPlateRelief(ctx, text = ukrainianPlate.text, scale = 4) {
   ctx.beginPath();
   ctx.roundRect(1.8, 1.8, W - 3.6, H - 3.6, 5);
   ctx.stroke();
+  if (!ownCharacters(text)) {
+    freeText(ctx, text, 2.4 + 47, W - 2.4, H);
+    ctx.restore();
+    return;
+  }
   const { glyphs, width } = plateLayout(text);
   const fieldLeft = 2.4 + 47,
     left = fieldLeft + (W - 2.4 - fieldLeft - width) / 2,

@@ -258,11 +258,30 @@ export function obstacleAt(x, lateral, list = obstacles) {
   return null;
 }
 
-export function setupVehicleAudio({ sound, volume, status }) {
+// An engine missing (see gbo.js): its level drops for one firing in eight,
+// a narrow dip once every two turns of the crank, as a pulse wave's
+// harmonics (`d` the share of the cycle it lasts).
+export function missWave(d = 0.18, harmonics = 24) {
+  const real = new Float32Array(harmonics + 1),
+    imag = new Float32Array(harmonics + 1);
+  for (let n = 1; n <= harmonics; n++) {
+    real[n] = Math.sin(2 * Math.PI * n * d) / (Math.PI * n);
+    imag[n] = (1 - Math.cos(2 * Math.PI * n * d)) / (Math.PI * n);
+  }
+  return { real, imag };
+}
+
+export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
   // What goes to the speakers, for a recording to take too.
   let output = null,
     recording = null;
   let context, master, engineBus, engineFilter, cabin, outside, noiseBuffer, loading;
+  // The missing engine's level, the pulse that dips it, and the clock of
+  // its next stumble.
+  let missGain = null,
+    missPulse = null,
+    nextStumble = 1,
+    wobbleTime = 0;
   // The police siren (made when first heard), its clock and how far off it is.
   let siren = null,
     sirenTime = 0,
@@ -320,7 +339,29 @@ export function setupVehicleAudio({ sound, volume, status }) {
     engineFilter.Q.value = 0.4;
     engineBus = context.createGain();
     engineBus.connect(master);
-    engineFilter.connect(engineBus);
+    if (misfire) {
+      // Rough and raspy (driven into a soft clip), its level dipping with
+      // each missed firing.
+      const rasp = context.createWaveShaper();
+      const curve = new Float32Array(1024);
+      for (let i = 0; i < curve.length; i++) {
+        const x = (i / (curve.length - 1)) * 2 - 1;
+        curve[i] = (1.8 * x) / (1 + 2.2 * Math.abs(x));
+      }
+      rasp.curve = curve;
+      rasp.oversample = '2x';
+      missGain = context.createGain();
+      missGain.gain.value = 0.85;
+      missPulse = context.createOscillator();
+      const { real, imag } = missWave();
+      missPulse.setPeriodicWave(context.createPeriodicWave(real, imag));
+      missPulse.frequency.value = 7;
+      const depth = context.createGain();
+      depth.gain.value = -0.55;
+      missPulse.connect(depth).connect(missGain.gain);
+      missPulse.start();
+      engineFilter.connect(rasp).connect(missGain).connect(engineBus);
+    } else engineFilter.connect(engineBus);
     // Everything but the engine: rain, tyres, the road and knocks, through
     // the cabin's filter.
     outside = context.createGain();
@@ -836,6 +877,25 @@ export function setupVehicleAudio({ sound, volume, status }) {
       pitch('snow', road.snowRate, 0.1);
       tune('howl', 520 + 520 * gusts);
       gains.get('scrape').gain.setTargetAtTime(road.scrape, now, 0.03);
+      if (missGain) {
+        // A missed firing every two turns; now and then a stumble, the
+        // engine all but cutting out and its pitch sagging; and a hunting,
+        // uneven idle.
+        missPulse.frequency.setTargetAtTime(mix.rpm / 120, now, 0.05);
+        wobbleTime += 1 / 30;
+        nextStumble -= 1 / 30;
+        let sag = 1 + 0.03 * Math.sin(wobbleTime * 2.3) + 0.015 * Math.sin(wobbleTime * 7.1);
+        if (nextStumble <= 0) {
+          nextStumble = 0.5 + 2.5 * Math.random();
+          missGain.gain.cancelScheduledValues(now);
+          missGain.gain.setValueAtTime(0.2, now);
+          missGain.gain.setTargetAtTime(0.85, now + 0.09, 0.06);
+          sag *= 0.88;
+        }
+        mix.idleRate *= sag;
+        mix.lowRate *= sag;
+        mix.highRate *= sag;
+      }
       pitch('engine-idle', mix.idleRate);
       pitch('engine-low', mix.lowRate);
       pitch('engine-high', mix.highRate);
