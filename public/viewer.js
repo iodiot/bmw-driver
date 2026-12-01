@@ -1220,9 +1220,34 @@ document.addEventListener('visibilitychange', () => {
   }
   renderQuality.reset();
 });
+// The loading screen's toy car (see index.html): moved on to each stage's
+// point as the page gets there, the browser easing it along meanwhile.
+// Downloads take it to two thirds of the way (the car's model by its bytes,
+// the textures and the rest by their count), building the scene nearly to
+// the end, and the first full frame home.
+let loadingShown = 0,
+  modelLoaded = 0,
+  itemsLoaded = 0;
+function loadingAt(progress, seconds = 0.5) {
+  if (progress <= loadingShown) return;
+  loadingShown = progress;
+  const status = $('#status');
+  status.style.setProperty('--progress-time', `${seconds}s`);
+  status.style.setProperty('--progress', progress.toFixed(3));
+}
+const downloaded = () => loadingAt(0.3 + 0.36 * (0.5 * modelLoaded + 0.5 * itemsLoaded), 0.6);
+THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => {
+  itemsLoaded = total ? loaded / total : 0;
+  downloaded();
+};
 new GLTFLoader().load(
   './assets/bmw-m5-f10.glb',
   async (g) => {
+    // (Building the scene keeps the page busy for a second or so: the car
+    // eases on toward the end meanwhile.)
+    modelLoaded = 1;
+    downloaded();
+    loadingAt(0.9, 1.6);
     try {
       const paintSet = new Set();
       g.scene.traverse((o) => {
@@ -1379,11 +1404,16 @@ new GLTFLoader().load(
       }
       setDriving(query.get('paused') !== '1');
       if (!traffic.vehicles.length) trafficView.reset(sim.x, roadLateral(sim.x, sim.z));
-      // The loading screen fades once the scene has drawn in full.
-      // (A hidden tab draws no frames: then on a timer.)
+      // The loading screen fades once the scene has drawn in full, the toy
+      // car first rolling in at B. (A hidden tab draws no frames: then on a
+      // timer.)
       const reveal = () => $('#status').classList.add('done');
-      requestAnimationFrame(() => requestAnimationFrame(reveal));
-      setTimeout(reveal, 600);
+      const arrive = () => {
+        loadingAt(1, 0.35);
+        setTimeout(reveal, capturing ? 0 : 420);
+      };
+      requestAnimationFrame(() => requestAnimationFrame(arrive));
+      setTimeout(reveal, 1200);
     } catch (e) {
       $('#status').textContent = 'Unable to prepare model: ' + e.message;
       pageData.error = e.message;
@@ -1391,8 +1421,10 @@ new GLTFLoader().load(
     }
   },
   (progress) => {
-    if (progress.total)
-      $('#status').style.setProperty('--progress', String(progress.loaded / progress.total));
+    if (progress.total) {
+      modelLoaded = progress.loaded / progress.total;
+      downloaded();
+    }
   },
   (e) => {
     $('#status').textContent = 'Unable to load model: ' + e.message;
