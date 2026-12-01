@@ -674,6 +674,34 @@ function roundedOutline(w, h, r, top = w) {
   return shape.getPoints(8).map((p) => [p.x, p.y]);
 }
 
+// A wheel key's legend: light letters on a plane just in front of it (an
+// extruded key's uvs are in metres, not 0–1).
+function keyLegend(label, x, y, z, { w = 0.02, h = 0.009 } = {}) {
+  const legend = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({
+      map: badgeTexture(
+        (g, cw, ch) => {
+          g.fillStyle = '#d9dde2';
+          const size = label.length > 3 ? 0.5 : label.length > 1 ? 0.62 : 0.8;
+          g.font = `700 ${Math.round(ch * size)}px Arial, sans-serif`;
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(label, cw / 2, ch / 2 + 1);
+        },
+        96,
+        44
+      ),
+      transparent: true,
+      depthWrite: false,
+      color: 0x9a9ea4,
+    })
+  );
+  legend.position.set(x, y, z);
+  legend.name = `Wheel key legend ${label}`;
+  return legend;
+}
+
 function buildWheel(materials) {
   const { radius, grip } = interiorLayout.wheel;
   const wheel = new THREE.Group();
@@ -747,18 +775,27 @@ function buildWheel(materials) {
     const panel = new THREE.Mesh(roundedBlock(0.064, 0.03, 0.006, 0.006), materials.buttons);
     panel.position.set(side * 0.098, -0.014, 0.025);
     panel.name = 'Wheel key panel';
-    wheel.add(panel);
-    for (const [dx, dy] of [
+    // Its pearl-chrome frame, a little proud of the leather round it.
+    const frame = new THREE.Mesh(roundedBlock(0.0695, 0.0355, 0.005, 0.0075), materials.chrome);
+    frame.position.set(side * 0.098, -0.014, 0.0232);
+    frame.name = 'Wheel key frame';
+    wheel.add(frame, panel);
+    // The keys: the cruise control's on the left, the media's and the
+    // phone's on the right, each with its legend.
+    const labels = side < 0 ? ['ON', 'SET', 'RES', 'LIM'] : ['MODE', 'TEL', '+', '\u2212'];
+    [
       [-0.016, 0.007],
       [0.016, 0.007],
       [-0.016, -0.007],
       [0.016, -0.007],
-    ]) {
+    ].forEach(([dx, dy], i) => {
+      const x = side * 0.098 + dx,
+        y = -0.014 + dy;
       const key = new THREE.Mesh(roundedBlock(0.024, 0.011, 0.004, 0.003), materials.plastic);
-      key.position.set(side * 0.098 + dx, -0.014 + dy, 0.0285);
+      key.position.set(x, y, 0.0285);
       key.name = 'Wheel key';
-      wheel.add(key);
-    }
+      wheel.add(key, keyLegend(labels[i], x, y, 0.0306));
+    });
     const trim = new THREE.Mesh(roundedBlock(0.12, 0.004, 0.005, 0.0015), materials.chrome);
     trim.position.set(side * 0.112, -0.049, 0.021);
     trim.rotation.z = side * 0.05;

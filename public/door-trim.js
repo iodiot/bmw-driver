@@ -266,6 +266,44 @@ export function doorMaterials() {
   };
 }
 
+// A bar swept along `curve` with an oval section, `high` tall and `thick`
+// across, upright whatever way the curve runs (a tube would be round).
+function ovalSweep(curve, high, thick, steps = 28, around = 14) {
+  const positions = [],
+    indices = [];
+  const up = new THREE.Vector3(0, 1, 0),
+    side = new THREE.Vector3(),
+    rise = new THREE.Vector3();
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps,
+      p = curve.getPointAt(t),
+      tangent = curve.getTangentAt(t);
+    side.crossVectors(tangent, up).normalize();
+    rise.crossVectors(side, tangent).normalize();
+    for (let j = 0; j < around; j++) {
+      const a = (j / around) * Math.PI * 2;
+      positions.push(
+        p.x + side.x * Math.cos(a) * thick + rise.x * Math.sin(a) * high,
+        p.y + side.y * Math.cos(a) * thick + rise.y * Math.sin(a) * high,
+        p.z + side.z * Math.cos(a) * thick + rise.z * Math.sin(a) * high
+      );
+    }
+  }
+  for (let i = 0; i < steps; i++)
+    for (let j = 0; j < around; j++) {
+      const a = i * around + j,
+        b = i * around + ((j + 1) % around),
+        c = a + around,
+        d = b + around;
+      indices.push(a, c, b, b, c, d);
+    }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 // One front door card. `side` is -1 for the driver's door (left), +1 for
 // the passenger's.
 export function buildDoorCard(side, materials) {
@@ -403,15 +441,42 @@ export function buildDoorCard(side, materials) {
     'Window switch panel'
   );
   switchPanel.rotation.z = -0.04;
+  // Its chrome rim, a little proud of the leather round it.
+  const rim = at(
+    new THREE.Mesh(roundedBlock(0.178, 0.005, 0.051, 0.0035), materials.chrome),
+    panelX,
+    armrest.top - 0.0005,
+    armrest.depth * 0.55,
+    'Window switch rim'
+  );
+  rim.rotation.z = -0.04;
   for (let i = 0; i < 4; i++) {
+    const x = panelX + 0.045 - (i % 2) * 0.034,
+      depth = armrest.depth * 0.55 + (i < 2 ? -0.011 : 0.011);
     at(
       new THREE.Mesh(roundedBlock(0.024, 0.01, 0.016, 0.004), materials.switches),
-      panelX + 0.045 - (i % 2) * 0.034,
+      x,
       armrest.top + 0.007,
-      armrest.depth * 0.55 + (i < 2 ? -0.011 : 0.011),
+      depth,
       'Window switch'
     );
+    // Its chrome tip, where the finger pulls it up.
+    at(
+      new THREE.Mesh(roundedBlock(0.004, 0.003, 0.014, 0.0012), materials.chrome),
+      x + 0.0115,
+      armrest.top + 0.0118,
+      depth,
+      'Window switch tip'
+    );
   }
+  // The mirrors' L/R selector beside the pad.
+  at(
+    new THREE.Mesh(roundedBlock(0.012, 0.006, 0.02, 0.003), materials.chrome),
+    panelX - 0.074,
+    armrest.top + 0.005,
+    armrest.depth * 0.55,
+    'Mirror selector'
+  );
   const pad = at(
     new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.007, 20), materials.switches),
     panelX - 0.05,
@@ -432,9 +497,16 @@ export function buildDoorCard(side, materials) {
     new THREE.Vector3(armrest.to + 0.11, armrest.top + 0.024, side * (face - 0.045)),
     new THREE.Vector3(armrest.to + 0.15, armrest.top + 0.03, side * (face - 0.02)),
   ]);
-  const pull = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.011, 10), materials.accent);
+  // A broad grip, oval in section (taller than thick), with a fine chrome
+  // strip along its top, as the F10's.
+  const pull = new THREE.Mesh(ovalSweep(curve, 0.017, 0.011), materials.accent);
   pull.name = 'Door pull handle';
-  card.add(pull);
+  const pullTop = new THREE.CatmullRomCurve3(
+    curve.points.map((p) => p.clone().add(new THREE.Vector3(0, 0.0165, 0)))
+  );
+  const pullTrim = new THREE.Mesh(ovalSweep(pullTop, 0.0022, 0.006, 28, 8), materials.chrome);
+  pullTrim.name = 'Door pull trim';
+  card.add(pull, pullTrim);
   // Speaker: perforated grille in a thin chrome ring.
   const grille = at(
     new THREE.Mesh(new THREE.CircleGeometry(speaker.r, 40), materials.grille),

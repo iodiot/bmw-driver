@@ -309,38 +309,228 @@ export function buildFootwell(side, materials) {
   return group;
 }
 
+// A legend lying on a key's top, readable from the driver's seat: its
+// letters run across the car (+z) and up toward the dashboard (+x).
+const legendBasis = new THREE.Quaternion().setFromRotationMatrix(
+  new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(0, 0, 1),
+    new THREE.Vector3(1, 0, 0),
+    new THREE.Vector3(0, 1, 0)
+  )
+);
+function topLegend(along, across, texture) {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(across, along),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
+  );
+  mesh.quaternion.copy(legendBasis);
+  return mesh;
+}
+function legendTexture(text, { size = 22, width = 128, height = 96 } = {}) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#c9cfd6';
+  g.font = `600 ${size}px "Helvetica Neue", Arial, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, width / 2, height / 2);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+// The selector's top: the M stripes and its pattern (R up, D down, S to
+// the side), light on its dark inlay.
+function selectorTopTexture() {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 208;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#16181b';
+  g.beginPath();
+  g.roundRect(4, 4, 120, 200, 26);
+  g.fill();
+  const stripes = ['#3c8ad8', '#2a3f8f', '#d9332b'];
+  stripes.forEach((c, i) => {
+    g.fillStyle = c;
+    g.fillRect(30 + i * 12, 26, 9, 34);
+  });
+  g.fillStyle = '#e8ecf0';
+  g.font = '800 34px "Helvetica Neue", Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('M', 88, 44);
+  g.font = '600 26px "Helvetica Neue", Arial, sans-serif';
+  g.fillText('R', 52, 92);
+  g.fillText('N', 52, 132);
+  g.fillText('D', 52, 172);
+  g.fillText('S', 96, 172);
+  g.strokeStyle = '#8a9097';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(52, 106);
+  g.lineTo(52, 118);
+  g.moveTo(52, 146);
+  g.lineTo(52, 158);
+  g.moveTo(66, 172);
+  g.lineTo(82, 172);
+  g.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+// A console key: a satin block with its legend on top.
+function key(along, across, label, at, materials, { size = 20 } = {}) {
+  const mesh = placed(
+    new THREE.Mesh(roundedBlock(along, 0.008, across, 0.004), materials.plastic),
+    at,
+    0,
+    `Console key ${label}`
+  );
+  const legend = topLegend(
+    along * 0.9,
+    across * 0.92,
+    legendTexture(label, { size, width: 128, height: Math.round((128 * along) / across) })
+  );
+  legend.position.y = 0.0045;
+  mesh.add(legend);
+  return mesh;
+}
+// The iDrive controller's chrome, knurled: fine ribs round it.
+function knurledChrome(chrome) {
+  const material = chrome.clone();
+  material.name = 'Console knurled chrome';
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 8;
+    const g = canvas.getContext('2d');
+    for (let x = 0; x < 256; x += 4) {
+      g.fillStyle = x % 8 ? '#8d9196' : '#f2f4f6';
+      g.fillRect(x, 0, 4, 8);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.repeat.set(3, 1);
+    material.map = texture;
+    material.roughness = 0.3;
+  }
+  return material;
+}
+
 export function buildConsole(materials) {
   const { halfWidth, front, rear, top, armrestFrom, armrestTop, selector, controller } =
     consoleLayout;
   const group = new THREE.Group();
   group.name = 'Centre console';
   const floor = footwell.floor;
-  // The body: from the footwells' floor up, the full length between the seats.
-  const length = front - rear;
+  // The body: from the footwells' floor up, between the seats; in front of
+  // the selector it slopes down to the stack's foot (so the climate keys
+  // above it stay in view), the cupholders' cover lying on the slope.
+  const rampFrom = selector + 0.085,
+    low = top - 0.04;
   group.add(
     placed(
-      new THREE.Mesh(roundedBlock(length, top - floor, halfWidth * 2, 0.02), materials.plastic),
-      [(front + rear) / 2, (top + floor) / 2, 0],
+      new THREE.Mesh(
+        roundedBlock(rampFrom - rear, top - floor, halfWidth * 2, 0.02),
+        materials.plastic
+      ),
+      [(rampFrom + rear) / 2, (top + floor) / 2, 0],
       0,
       'Console body'
     )
   );
-  // Top: a piano-black panel in an Aluminium Trace surround, from the dash
-  // to the armrest.
-  const panelLength = front - armrestFrom - 0.06;
+  const profile = new THREE.Shape(
+    [
+      [rampFrom - 0.03, floor],
+      [front, floor],
+      [front, low],
+      [rampFrom, top],
+      [rampFrom - 0.03, top],
+    ].map(([x, y]) => new THREE.Vector2(x, y))
+  );
+  const rampGeometry = new THREE.ExtrudeGeometry(profile, {
+    depth: halfWidth * 2,
+    bevelEnabled: true,
+    bevelThickness: 0.006,
+    bevelSize: 0.006,
+    bevelSegments: 3,
+  });
+  rampGeometry.translate(0, 0, -halfWidth);
+  rampGeometry.scale(1, 1, (halfWidth * 2 - 0.012) / (halfWidth * 2));
+  group.add(placed(new THREE.Mesh(rampGeometry, materials.plastic), [0, 0, 0], 0, 'Console front'));
+  const slope = Math.atan2(top - low, front - rampFrom),
+    slopeLength = Math.hypot(front - rampFrom, top - low),
+    onSlope = (along, up) => [
+      rampFrom + Math.cos(slope) * along + Math.sin(slope) * up,
+      top - Math.sin(slope) * along + Math.cos(slope) * up,
+    ];
+  // On the slope: the aluminium band, the gloss cover with its split, and
+  // the chrome lines either side.
+  const coverLength = slopeLength - 0.035;
   group.add(
     placed(
-      new THREE.Mesh(roundedBlock(panelLength, 0.008, halfWidth * 2 - 0.02, 0.004), materials.trim),
-      [armrestFrom + 0.03 + panelLength / 2, top + 0.003, 0],
+      new THREE.Mesh(
+        roundedBlock(slopeLength - 0.01, 0.004, halfWidth * 2 - 0.012, 0.002),
+        materials.trim
+      ),
+      [...onSlope(slopeLength / 2, 0.008), 0],
+      -slope,
+      'Console front trim'
+    ),
+    placed(
+      new THREE.Mesh(
+        roundedBlock(coverLength, 0.003, halfWidth * 2 - 0.05, 0.0015),
+        materials.gloss
+      ),
+      [...onSlope(slopeLength / 2, 0.0105), 0],
+      -slope,
+      'Cupholder cover'
+    ),
+    placed(
+      new THREE.Mesh(
+        new THREE.BoxGeometry(0.0014, 0.0006, halfWidth * 2 - 0.054),
+        materials.plastic
+      ),
+      [...onSlope(slopeLength / 2, 0.0123), 0],
+      -slope,
+      'Cupholder cover split'
+    )
+  );
+  for (const side of [-1, 1])
+    group.add(
+      placed(
+        new THREE.Mesh(roundedBlock(coverLength, 0.0022, 0.0018, 0.0008), materials.chrome),
+        [...onSlope(slopeLength / 2, 0.0112), side * (halfWidth - 0.0255)],
+        -slope,
+        'Console chrome edge'
+      )
+    );
+  // Top: a black panel set flush into an Aluminium Trace surround (a band
+  // either side), from the armrest to the slope.
+  const panelLength = rampFrom - armrestFrom - 0.03;
+  group.add(
+    placed(
+      new THREE.Mesh(
+        roundedBlock(panelLength, 0.004, halfWidth * 2 - 0.012, 0.002),
+        materials.trim
+      ),
+      [armrestFrom + 0.03 + panelLength / 2, top + 0.002, 0],
       0,
       'Console trim'
     ),
     placed(
       new THREE.Mesh(
-        roundedBlock(panelLength - 0.03, 0.006, halfWidth * 2 - 0.06, 0.003),
+        roundedBlock(panelLength - 0.02, 0.003, halfWidth * 2 - 0.05, 0.0015),
         materials.gloss
       ),
-      [armrestFrom + 0.03 + panelLength / 2, top + 0.008, 0],
+      [armrestFrom + 0.03 + panelLength / 2, top + 0.0045, 0],
       0,
       'Console panel'
     )
@@ -357,102 +547,98 @@ export function buildConsole(materials) {
       'Console armrest'
     )
   );
-  // Pearl-chrome edges along both sides of the top, the gloss cupholder
-  // cover at the front with its split, and an oval chrome surround round
-  // the selector and its keys.
-  const edgeLength = front - armrestFrom - 0.05;
+  // A fine pearl-chrome line where the black meets the aluminium either
+  // side, the gloss cupholder cover at the front, flush, with its split,
+  // and an oval chrome surround round the selector and its keys.
+  const edgeLength = rampFrom - armrestFrom - 0.05;
   for (const side of [-1, 1])
     group.add(
       placed(
-        new THREE.Mesh(roundedBlock(edgeLength, 0.005, 0.006, 0.002), materials.chrome),
-        [armrestFrom + 0.025 + edgeLength / 2, top + 0.009, side * (halfWidth - 0.006)],
+        new THREE.Mesh(roundedBlock(edgeLength, 0.0022, 0.0018, 0.0008), materials.chrome),
+        [armrestFrom + 0.04 + edgeLength / 2, top + 0.0052, side * (halfWidth - 0.0255)],
         0,
         'Console chrome edge'
       )
     );
-  const coverFrom = selector + 0.09,
-    coverTo = front - 0.025;
-  group.add(
-    placed(
-      new THREE.Mesh(
-        roundedBlock(coverTo - coverFrom, 0.006, halfWidth * 2 - 0.03, 0.003),
-        materials.gloss
-      ),
-      [(coverFrom + coverTo) / 2, top + 0.012, 0],
-      0,
-      'Cupholder cover'
-    ),
-    placed(
-      new THREE.Mesh(
-        new THREE.BoxGeometry(0.0025, 0.003, halfWidth * 2 - 0.035),
-        materials.plastic
-      ),
-      [(coverFrom + coverTo) / 2, top + 0.0155, 0],
-      0,
-      'Cupholder cover split'
-    )
-  );
   const surround = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.0028, 8, 48), materials.chrome);
   surround.rotation.x = Math.PI / 2;
   surround.scale.set(1.25, 0.82, 1);
-  surround.position.set(selector + 0.005, top + 0.012, 0);
+  surround.position.set(selector + 0.005, top + 0.0065, 0);
   surround.name = 'Selector surround';
   group.add(surround);
-  // M DCT selector: a chrome-ringed gate and the leather lever, leaning back.
+  // M DCT selector: a chrome-ringed gate, a black leather stem and the
+  // lever's chrome head leaning back, its grip's front in leather, the M
+  // stripes and the shift pattern inlaid on its top, the unlock key on its
+  // left flank; the P key in front of it.
   const gate = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.012, 32), materials.chrome);
   gate.position.set(selector, top + 0.014, 0);
   gate.name = 'Selector gate';
   const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.01, 32), materials.gloss);
   boot.position.set(selector, top + 0.02, 0);
   boot.name = 'Selector boot';
-  const lever = placed(
-    new THREE.Mesh(roundedBlock(0.085, 0.06, 0.044, 0.018), materials.leather),
-    [selector - 0.005, top + 0.055, 0],
-    0.15,
-    'Selector lever'
+  const stem = placed(
+    new THREE.Mesh(roundedBlock(0.034, 0.05, 0.03, 0.012), materials.leather),
+    [selector, top + 0.045, 0],
+    0.12,
+    'Selector stem'
   );
-  const button = placed(
-    new THREE.Mesh(roundedBlock(0.03, 0.008, 0.022, 0.004), materials.chrome),
-    [selector + 0.015, top + 0.086, 0.0],
+  const head = placed(
+    new THREE.Mesh(roundedBlock(0.078, 0.04, 0.046, 0.016), materials.chrome),
+    [selector - 0.01, top + 0.084, 0],
     0.15,
-    'Selector release'
+    'Selector head'
   );
-  group.add(gate, boot, lever, button);
-  // Drivelogic and M buttons beside the selector.
-  for (const [dx, dz] of [
-    [-0.02, -0.068],
-    [0.03, -0.068],
-    [-0.02, 0.068],
-    [0.03, 0.068],
-  ])
-    group.add(
-      placed(
-        new THREE.Mesh(roundedBlock(0.034, 0.008, 0.026, 0.004), materials.plastic),
-        [selector + dx, top + 0.013, dz],
-        0,
-        'Console button'
-      )
-    );
-  // iDrive controller: a knurled chrome ring round a black dial, with its
-  // shortcut keys in front.
+  const grip = new THREE.Mesh(roundedBlock(0.026, 0.034, 0.049, 0.011), materials.leather);
+  grip.position.set(0.03, -0.004, 0);
+  grip.name = 'Selector grip';
+  const inlay = topLegend(0.052, 0.03, selectorTopTexture());
+  inlay.position.set(-0.008, 0.0207, 0);
+  inlay.name = 'Selector inlay';
+  const unlock = new THREE.Mesh(roundedBlock(0.02, 0.012, 0.006, 0.0025), materials.chrome);
+  unlock.position.set(0.012, 0.002, -0.025);
+  unlock.name = 'Selector unlock key';
+  head.add(grip, inlay, unlock);
+  group.add(gate, boot, stem, head);
+  group.add(
+    key(0.022, 0.022, 'P', [selector + 0.075, top + 0.0095, 0], materials, { size: 34 }),
+    // Drivelogic and the M settings beside the selector.
+    key(0.034, 0.026, 'POWER', [selector - 0.02, top + 0.0095, -0.068], materials),
+    key(0.034, 0.026, 'DSC', [selector + 0.03, top + 0.0095, -0.068], materials),
+    key(0.034, 0.026, 'EDC', [selector - 0.02, top + 0.0095, 0.068], materials),
+    key(0.034, 0.026, 'STEER', [selector + 0.03, top + 0.0095, 0.068], materials)
+  );
+  // iDrive controller: a knurled chrome ring round a black dial, MENU and
+  // the source keys in front of it, BACK and OPTION behind.
   const ring = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.036, 0.038, 0.022, 36),
-    materials.chrome
+    new THREE.CylinderGeometry(0.036, 0.038, 0.022, 48),
+    knurledChrome(materials.chrome)
   );
   ring.position.set(controller, top + 0.02, 0);
   ring.name = 'iDrive controller ring';
   const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.033, 0.026, 36), materials.gloss);
   dial.position.set(controller, top + 0.024, 0);
   dial.name = 'iDrive controller';
-  group.add(ring, dial);
-  for (const dz of [-0.05, -0.017, 0.017, 0.05])
+  const dialRing = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0012, 6, 40), materials.chrome);
+  dialRing.rotation.x = Math.PI / 2;
+  dialRing.position.set(controller, top + 0.0372, 0);
+  dialRing.name = 'iDrive controller top ring';
+  group.add(ring, dial, dialRing);
+  group.add(key(0.024, 0.05, 'MENU', [controller + 0.062, top + 0.0095, 0], materials));
+  for (const [dz, label] of [
+    [-0.066, 'RADIO'],
+    [-0.04, 'MEDIA'],
+    [0.04, 'NAV'],
+    [0.066, 'TEL'],
+  ])
     group.add(
-      placed(
-        new THREE.Mesh(roundedBlock(0.024, 0.007, 0.028, 0.004), materials.plastic),
-        [controller + 0.06, top + 0.012, dz],
-        0,
-        'iDrive key'
-      )
+      key(0.024, 0.024, label, [controller + 0.062, top + 0.0095, dz], materials, { size: 19 })
+    );
+  for (const [dz, label] of [
+    [-0.05, 'BACK'],
+    [0.05, 'OPTION'],
+  ])
+    group.add(
+      key(0.022, 0.032, label, [controller - 0.05, top + 0.0095, dz], materials, { size: 19 })
     );
   return group;
 }

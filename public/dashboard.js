@@ -39,8 +39,10 @@ export const dashLayout = Object.freeze({
     bottom: Object.freeze([0.556, 0.15, 0.0125]),
     top: Object.freeze([0.598, 0.318]),
     width: 0.27,
-    // Turned toward the driver (radians about the vertical).
-    toward: -0.1,
+    // Turned toward the driver (radians about the vertical): square to the
+    // car, as the screen above it and the console below it are (turned, its
+    // edges ran askew of both).
+    toward: 0,
   }),
 });
 
@@ -254,6 +256,22 @@ export function dashboardMaterials() {
       envMapIntensity: 0.5,
     }),
     seam: new THREE.MeshBasicMaterial({ name: 'Shut line', color: 0x030304 }),
+    // The climate keys' satin silver and the frame round the stack, as on
+    // the F10.
+    silver: new THREE.MeshStandardMaterial({
+      name: 'Stack silver key',
+      color: 0xb3b8be,
+      metalness: 0.7,
+      roughness: 0.34,
+      envMapIntensity: 0.45,
+    }),
+    trim: new THREE.MeshStandardMaterial({
+      name: 'Stack Aluminium Trace',
+      color: 0x7d8187,
+      metalness: 0.6,
+      roughness: 0.45,
+      envMapIntensity: 0.4,
+    }),
   };
 }
 
@@ -286,22 +304,33 @@ function vent(w, h, materials, { vertical = false } = {}) {
   const surround = frame(w + 0.004, h + 0.004, 0.0028, 0.004, materials.chrome);
   surround.position.z = 0.002;
   group.add(recess, surround);
-  const count = vertical ? 4 : 3;
+  const count = vertical ? 4 : 5;
   for (let i = 0; i < count; i++) {
     const f = (i + 1) / (count + 1) - 0.5;
     const slat = new THREE.Mesh(
       vertical
-        ? new THREE.BoxGeometry(0.0025, h - 0.006, 0.008)
-        : new THREE.BoxGeometry(w - 0.006, 0.0025, 0.008),
+        ? new THREE.BoxGeometry(0.002, h - 0.006, 0.008)
+        : new THREE.BoxGeometry(w - 0.008, 0.0018, 0.008),
       materials.slat
     );
     if (vertical) slat.position.x = f * w;
     else slat.position.y = f * h;
     group.add(slat);
   }
-  const tab = new THREE.Mesh(roundedBlock(0.008, 0.005, 0.006, 0.002), materials.chrome);
+  // The slats' chrome tab, and the thumbwheel that opens and shuts it.
+  const tab = new THREE.Mesh(roundedBlock(0.008, 0.004, 0.006, 0.0015), materials.chrome);
   tab.position.z = 0.004;
   group.add(tab);
+  if (!vertical) {
+    const wheel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.006, 0.006, 0.004, 20),
+      materials.chrome
+    );
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(w / 2 - 0.008, 0, 0.002);
+    wheel.name = 'Vent thumbwheel';
+    group.add(wheel);
+  }
   return group;
 }
 // A knob facing +z: a black cap in a chrome ring.
@@ -310,8 +339,12 @@ function knob(radius, materials) {
   group.name = 'Knob';
   const cap = new THREE.Mesh(
     new THREE.CylinderGeometry(radius, radius * 1.04, 0.014, 28),
-    materials.gloss
+    materials.silver ?? materials.gloss
   );
+  // (Its black face.)
+  const face = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.78, 28), materials.gloss);
+  face.position.z = 0.0141;
+  group.add(face);
   cap.rotation.x = Math.PI / 2;
   cap.position.z = 0.007;
   const ringMesh = new THREE.Mesh(
@@ -322,6 +355,28 @@ function knob(radius, materials) {
   ringMesh.position.z = 0.004;
   group.add(cap, ringMesh);
   return group;
+}
+// A key's legend on its face (toward the cabin, +z), `depth` its depth.
+function legend(mesh, text, depth, { size = 30, colour = '#c9cfd6', w = 0.0145, h = 0.0095 } = {}) {
+  if (typeof document === 'undefined') return mesh;
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(w * 0.9, h * 0.85),
+    new THREE.MeshBasicMaterial({
+      name: 'Key legend',
+      transparent: true,
+      depthWrite: false,
+      map: labelTexture(128, Math.round((128 * h) / w), (g, cw, ch) => {
+        g.fillStyle = colour;
+        g.font = `600 ${size}px "Helvetica Neue", Arial, sans-serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(text, cw / 2, ch / 2 + 1);
+      }),
+    })
+  );
+  face.position.z = depth / 2 + 0.0004;
+  mesh.add(face);
+  return mesh;
 }
 const at = (mesh, x, y, z, name) => {
   mesh.position.set(x, y, z);
@@ -347,30 +402,35 @@ export function buildCentreStack(materials) {
     .multiply(
       new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, out))
     );
-  // Gloss-black frame with chrome edges.
+  // A gloss-black face set into the dash, framed in Aluminium Trace with a
+  // fine chrome line round it.
   stack.add(
     at(
-      new THREE.Mesh(roundedBlock(width + 0.01, height + 0.006, 0.03, 0.008), materials.gloss),
+      new THREE.Mesh(roundedBlock(width + 0.006, height + 0.004, 0.02, 0.004), materials.gloss),
       0,
       height / 2,
-      -0.014,
+      -0.009,
       'Stack frame'
+    ),
+    at(
+      frame(width + 0.036, height + 0.026, 0.013, 0.006, materials.trim),
+      0,
+      height / 2,
+      -0.001,
+      'Stack surround'
+    ),
+    at(
+      frame(width + 0.01, height + 0.008, 0.0016, 0.004, materials.chrome),
+      0,
+      height / 2,
+      0.0012,
+      'Stack chrome line'
     )
   );
-  for (const side of [-1, 1])
-    stack.add(
-      at(
-        new THREE.Mesh(roundedBlock(0.004, height - 0.01, 0.006, 0.0015), materials.chrome),
-        side * (width / 2 + 0.002),
-        height / 2,
-        0.002,
-        'Stack chrome edge'
-      )
-    );
   // Vents and the hazard switch.
   const ventY = height - 0.022;
   for (const side of [-1, 1])
-    stack.add(at(vent(0.118, 0.038, materials), side * 0.072, ventY, 0.004));
+    stack.add(at(vent(0.116, 0.04, materials), side * 0.071, ventY, 0.004));
   const hazard = at(
     new THREE.Mesh(roundedBlock(0.017, 0.017, 0.008, 0.003), materials.key),
     0,
@@ -426,7 +486,12 @@ export function buildCentreStack(materials) {
   for (let i = 0; i < 8; i++)
     stack.add(
       at(
-        new THREE.Mesh(roundedBlock(0.0165, 0.0085, 0.005, 0.002), materials.key),
+        legend(
+          new THREE.Mesh(roundedBlock(0.0165, 0.0085, 0.005, 0.002), materials.key),
+          String(i + 1),
+          0.005,
+          { size: 44, w: 0.0165, h: 0.0085 }
+        ),
         -0.07 + i * 0.024,
         radioY - 0.011,
         0.0085,
@@ -438,7 +503,7 @@ export function buildCentreStack(materials) {
   const climateY = height - 0.121;
   stack.add(
     at(
-      new THREE.Mesh(roundedBlock(0.272, 0.072, 0.01, 0.005), materials.plastic),
+      new THREE.Mesh(roundedBlock(0.272, 0.072, 0.01, 0.005), materials.gloss),
       0,
       climateY,
       0.003,
@@ -477,7 +542,12 @@ export function buildCentreStack(materials) {
   for (let i = 0; i < 6; i++)
     stack.add(
       at(
-        new THREE.Mesh(roundedBlock(0.0145, 0.0095, 0.005, 0.002), materials.key),
+        legend(
+          new THREE.Mesh(roundedBlock(0.0145, 0.0095, 0.005, 0.002), materials.silver),
+          ['A/C', 'AUTO', 'MAX', 'FAN', 'REC', 'REAR'][i],
+          0.005,
+          { colour: '#1d2126' }
+        ),
         -0.0475 + i * 0.019,
         climateY - 0.017,
         0.0085,
@@ -659,53 +729,183 @@ export function buildDashboard(materials = dashboardMaterials()) {
 export function buildRoofFittings(materials = dashboardMaterials()) {
   const group = new THREE.Group();
   group.name = 'Roof fittings';
+  // The visors: padded, in the lining's anthracite cloth, their corners
+  // well rounded (more toward the cabin), the cloth's weave and a seam
+  // stitched round the edge, the vanity mirror's cover and the airbag
+  // label on the side seen folded up; a pivot at the pillar and a clip by
+  // the mirror.
+  const depth = 0.158,
+    span = 0.35;
+  const visorShape = new THREE.Shape();
+  {
+    const x0 = -depth / 2,
+      x1 = depth / 2,
+      z0 = -span / 2,
+      z1 = span / 2,
+      front = 0.018,
+      back = 0.045;
+    visorShape.moveTo(x0 + back, z0);
+    visorShape.lineTo(x1 - front, z0);
+    visorShape.quadraticCurveTo(x1, z0, x1, z0 + front);
+    visorShape.lineTo(x1, z1 - front);
+    visorShape.quadraticCurveTo(x1, z1, x1 - front, z1);
+    visorShape.lineTo(x0 + back, z1);
+    visorShape.quadraticCurveTo(x0, z1, x0, z1 - back);
+    visorShape.lineTo(x0, z0 + back);
+    visorShape.quadraticCurveTo(x0, z0, x0 + back, z0);
+  }
+  const visorGeometry = new THREE.ExtrudeGeometry(visorShape, {
+    depth: 0.012,
+    bevelEnabled: true,
+    bevelThickness: 0.005,
+    bevelSize: 0.005,
+    bevelSegments: 4,
+    curveSegments: 10,
+  });
+  // (Shape x along the car, shape y across it; extruded downward.)
+  visorGeometry.rotateX(Math.PI / 2);
+  visorGeometry.translate(0, 0.006, 0);
+  const cloth =
+    typeof document === 'undefined'
+      ? null
+      : // (Drawn across the visor, then turned: the texture's width runs
+        // along the car, its height across.)
+        labelTexture(256, 512, (g) => {
+          g.translate(256, 0);
+          g.rotate(Math.PI / 2);
+          const w = 512,
+            h = 256;
+          g.fillStyle = '#4b4d52';
+          g.fillRect(0, 0, w, h);
+          // The weave: fine noise.
+          for (let i = 0; i < 2600; i++) {
+            const n = Math.random();
+            g.fillStyle = n < 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.05)';
+            g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+          }
+          // The stitched seam round the edge.
+          g.strokeStyle = '#2f3034';
+          g.lineWidth = 3;
+          g.setLineDash([9, 6]);
+          g.beginPath();
+          g.roundRect(16, 16, w - 32, h - 32, 40);
+          g.stroke();
+          g.setLineDash([]);
+          // The mirror's cover, and the airbag label beside it.
+          g.strokeStyle = '#38393e';
+          g.lineWidth = 4;
+          g.beginPath();
+          g.roundRect(w * 0.3, h * 0.26, w * 0.46, h * 0.5, 18);
+          g.stroke();
+          // (Turned half round, to read the right way up from the seat.)
+          g.save();
+          g.translate(w * 0.145, h * 0.5);
+          g.rotate(Math.PI);
+          g.fillStyle = '#d8d4c4';
+          g.fillRect(-w * 0.065, -h * 0.18, w * 0.13, h * 0.36);
+          g.fillStyle = '#2b2c30';
+          g.font = '700 15px Arial, sans-serif';
+          g.textAlign = 'center';
+          g.fillText('AIRBAG', 0, -h * 0.07);
+          for (let i = 0; i < 4; i++) g.fillRect(-w * 0.05, h * (i * 0.04), w * 0.1, 2);
+          g.restore();
+        });
+  if (cloth) {
+    // The caps' texture coordinates are the shape's own, in metres.
+    cloth.repeat.set(1 / depth, 1 / span);
+    cloth.offset.set(0.5, 0.5);
+  }
   const fabric = new THREE.MeshStandardMaterial({
     name: 'Sun visor',
-    color: 0x5d5e63,
+    color: 0xffffff,
+    map: cloth,
     roughness: 0.95,
     // Bounced light, as for the lining.
-    emissive: 0x24252a,
+    emissive: 0x1c1d21,
     envMapIntensity: 0.2,
   });
   fabric.userData.bounce = 1;
+  const plastic = new THREE.MeshStandardMaterial({
+    name: 'Sun visor fittings',
+    color: 0x3a3c41,
+    roughness: 0.6,
+    envMapIntensity: 0.25,
+  });
   // The windscreen's top edge meets the lining about 0.33 m forward of the
   // body's pivot, 0.72 m up; the visors lie under the lining behind it,
   // tilted down a little toward the glass.
   for (const side of [-1, 1]) {
-    const visor = new THREE.Mesh(roundedBlock(0.15, 0.02, 0.33, 0.009), fabric);
-    visor.position.set(0.255, 0.712, side * 0.31);
+    const visor = new THREE.Mesh(visorGeometry, fabric);
+    visor.position.set(0.255, 0.712, side * 0.305);
     visor.rotation.z = -0.1;
     visor.name = 'Sun visor';
-    // Its hinge rod and clip near the windscreen.
-    const hinge = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.006, 0.006, 0.05, 10),
-      materials.plastic
-    );
-    hinge.rotation.x = Math.PI / 2;
-    hinge.position.set(0.315, 0.708, side * 0.47);
-    hinge.name = 'Sun visor hinge';
-    group.add(visor, hinge);
+    // Its pivot at the pillar end: a rounded base on the lining and the
+    // rod into the visor; and the clip it rests in by the mirror.
+    const base = new THREE.Mesh(roundedBlock(0.034, 0.012, 0.03, 0.006), plastic);
+    base.position.set(0.3, 0.722, side * 0.49);
+    base.name = 'Sun visor pivot';
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.03, 10), plastic);
+    rod.rotation.x = Math.PI / 2;
+    rod.position.set(0.3, 0.714, side * 0.472);
+    rod.name = 'Sun visor hinge';
+    const clip = new THREE.Mesh(roundedBlock(0.026, 0.012, 0.016, 0.005), plastic);
+    clip.position.set(0.3, 0.72, side * 0.122);
+    clip.name = 'Sun visor clip';
+    group.add(visor, base, rod, clip);
   }
-  const overhead = new THREE.Mesh(roundedBlock(0.13, 0.026, 0.21, 0.01), materials.plastic);
+  // The overhead console: rounded, its two map lights' frosted lenses in
+  // fine chrome rings, their keys, and the SOS key in the middle.
+  const overhead = new THREE.Mesh(roundedBlock(0.13, 0.024, 0.22, 0.011), plastic);
   overhead.position.set(0.2, 0.722, 0);
   overhead.name = 'Overhead console';
   group.add(overhead);
   const lens = new THREE.MeshStandardMaterial({
     name: 'Map light lens',
-    color: 0x8f949a,
-    roughness: 0.3,
-    transparent: true,
-    opacity: 0.85,
+    color: 0xd6dadf,
+    roughness: 0.55,
+    emissive: 0x2a2b2e,
+    envMapIntensity: 0.3,
   });
   for (const side of [-1, 1]) {
-    const light = new THREE.Mesh(roundedBlock(0.05, 0.004, 0.05, 0.002), lens);
-    light.position.set(0.2, 0.708, side * 0.06);
+    const light = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.004, 32), lens);
+    light.position.set(0.195, 0.709, side * 0.062);
+    light.scale.set(1, 1, 1.25);
     light.name = 'Map light';
-    const key = new THREE.Mesh(roundedBlock(0.016, 0.006, 0.026, 0.002), materials.key);
-    key.position.set(0.24, 0.708, side * 0.06);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0225, 0.0013, 6, 36), materials.chrome);
+    ring.rotation.x = Math.PI / 2;
+    ring.scale.set(1, 1.25, 1);
+    ring.position.set(0.195, 0.7085, side * 0.062);
+    ring.name = 'Map light ring';
+    const key = new THREE.Mesh(roundedBlock(0.016, 0.005, 0.024, 0.002), materials.key);
+    key.position.set(0.238, 0.7085, side * 0.062);
     key.name = 'Map light key';
-    group.add(light, key);
+    group.add(light, ring, key);
   }
+  const sos = new THREE.Mesh(roundedBlock(0.014, 0.005, 0.02, 0.002), materials.key);
+  sos.position.set(0.238, 0.7085, 0);
+  sos.name = 'SOS key';
+  const sosFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.018, 0.012),
+    new THREE.MeshBasicMaterial({
+      name: 'SOS legend',
+      transparent: true,
+      map:
+        typeof document === 'undefined'
+          ? null
+          : labelTexture(96, 64, (g, w, h) => {
+              g.fillStyle = '#d6372b';
+              g.font = '700 30px Arial, sans-serif';
+              g.textAlign = 'center';
+              g.textBaseline = 'middle';
+              g.fillText('SOS', w / 2, h / 2);
+            }),
+    })
+  );
+  // (Facing down, read from the seats.)
+  sosFace.rotation.x = Math.PI / 2;
+  sosFace.rotation.z = Math.PI / 2;
+  sosFace.position.set(0.238, 0.7058, 0);
+  group.add(sos, sosFace);
   group.traverse((o) => {
     if (o.isMesh) o.receiveShadow = true;
   });
