@@ -1264,7 +1264,9 @@ new GLTFLoader().load(
       showLook();
       rig = rigDownloadedCar(g.scene);
       addArchLiners(rig);
-      addRearDefroster(rig);
+      // (Drawn for the main camera only: in the rear-view mirror, which
+      // looks out through the rear window, its lines striped the picture.)
+      addRearDefroster(rig)?.layers.set(cabinLayer);
       addGillPockets(rig);
       refineCarMaterials(rig.root);
       scene.add(rig.root);
@@ -2348,7 +2350,8 @@ renderer.setAnimationLoop((time) => {
     sun: sunDirection,
     sunlight,
     x: sim?.x ?? 0,
-    dt,
+    // (Paused, the oncoming traffic stands too, as ours does.)
+    dt: driving ? dt : 0,
     // A wet road after dark: the lamps' streaks on it.
     wet: lowBeamsOn && wetWeather() ? rainLevel : 0,
     own: sim && rig ? { x: sim.x, z: sim.z, heading: sim.heading, brake: ownBraking } : null,
