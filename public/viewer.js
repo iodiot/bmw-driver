@@ -55,7 +55,7 @@ import { passingWhoosh, setupVehicleAudio } from './vehicle-audio.js';
 import { setupSkidMarks } from './skid-marks.js';
 import { setupLicensePlates } from './license-plates.js';
 import { EyeAdaptation, speedFov } from './camera-feel.js';
-import { flareLayer, setupSunFlare } from './sun-flare.js';
+import { setupPostProcessing } from './post.js';
 import { Misfire, addGboTank, gboMode, gboPlate } from './gbo.js';
 import { setupContactShadow } from './contact-shadow.js';
 import { refineCarMaterials } from './car-materials.js';
@@ -169,8 +169,15 @@ const scene = new THREE.Scene();
 // multisampling (their dense screens hide the edges), a smaller shadow map
 // and less frequent mirrors, for a steady frame rate on their GPUs.
 const lowPower = matchMedia('(pointer: coarse)').matches;
+// The picture's last touches (bloom, grade, vignette, the sun's flare: see
+// post.js), but on a phone; ?post=0 leaves them out. With them the scene is
+// multisampled in its own target, so the screen needs none.
+const postWanted = !lowPower && new URLSearchParams(location.search).get('post') !== '0';
 // A stencil buffer for the traffic's sun shadows (see traffic-view.js).
-const renderer = new THREE.WebGLRenderer({ antialias: !lowPower, stencil: true });
+const renderer = new THREE.WebGLRenderer({
+  antialias: !lowPower && !postWanted,
+  stencil: true,
+});
 renderer.setSize(innerWidth, innerHeight);
 const renderQuality = lowPower
   ? new RenderQuality(devicePixelRatio, 1_400_000, { minPixels: 900_000 })
@@ -181,6 +188,11 @@ renderer.setPixelRatio(renderQuality.resize(innerWidth, innerHeight));
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 0.9;
 document.body.appendChild(renderer.domElement);
+const post = postWanted ? setupPostProcessing(renderer) : null;
+const lookTint = new THREE.Color(),
+  lookShade = new THREE.Color(),
+  sunsetTint = new THREE.Color(1.05, 1.0, 0.9),
+  nightTint = new THREE.Color(0.93, 0.98, 1.07);
 renderer.domElement.tabIndex = 0;
 renderer.domElement.addEventListener('pointerdown', () =>
   renderer.domElement.focus({ preventScroll: true })
@@ -193,8 +205,6 @@ const camera = new THREE.PerspectiveCamera(cameraFov, innerWidth / innerHeight, 
 // Layer 1: the cabin, seen only by this camera (see the model's setup).
 const cabinLayer = 1;
 camera.layers.enable(cabinLayer);
-// (The sun's flare: this camera's alone.)
-camera.layers.enable(flareLayer);
 // Layer 2: what only the main view draws, not the mirrors (shadows laid on
 // the ground, the grass blades, the beads on the glass's inner side): in a
 // small mirror none of it shows, and each mirror is a whole scene's draw.
@@ -495,8 +505,7 @@ resetView();
 // Every visit starts with the chase camera, from behind the car.
 const seatCamera = new SeatCamera();
 let cameraView = cameraViews[remembered.camera] ? remembered.camera : 'chase';
-const eyeAdaptation = new EyeAdaptation(0.9),
-  sunFlare = setupSunFlare(scene);
+const eyeAdaptation = new EyeAdaptation(0.9);
 let fovBoost = 0;
 function applyCameraFov() {
   camera.fov = viewFov(cameraView, camera.aspect) ?? cameraFov;
@@ -2238,20 +2247,34 @@ renderer.setAnimationLoop((time) => {
     (1 - stormLevel) *
     Math.min(1, Math.max(0, sunDirection.y * 6)) *
     (projectedShadows ? 1 : 0);
-  // The sun in the lens: clear and up, warmer low.
-  sunFlare.update(
-    camera.position,
-    sunDirection,
-    light.sunUp
-      ? (1 - light.darkness) *
-          (1 - rainLevel) *
-          (1 - fogLevel) *
-          (1 - stormLevel) *
-          Math.min(1, Math.max(0, sunDirection.y * 10)) *
-          (1 - cameraShelter)
-      : 0,
-    light.sunset
-  );
+  // The last touches: warmer at sunset, cooler and grainier at night,
+  // greyer in the wet; the bloom stronger in the dark, where lamps glow.
+  const flareStrength = light.sunUp
+    ? (1 - light.darkness) *
+      (1 - rainLevel) *
+      (1 - fogLevel) *
+      (1 - stormLevel) *
+      Math.min(1, Math.max(0, sunDirection.y * 10)) *
+      (1 - cameraShelter)
+    : 0;
+  if (post) {
+    const wet = Math.max(rainLevel, 0.7 * fogLevel);
+    lookTint.setRGB(1, 1, 1).lerp(sunsetTint, 0.7 * light.sunset);
+    lookShade.setRGB(1, 1, 1).lerp(nightTint, 0.85 * light.darkness);
+    post.set({
+      // (After dark lamps stand out from a dark scene: a lower threshold
+      // catches them, the sky and the land well below it.)
+      bloom: graphics === 'low' ? 0 : 0.2 + 0.4 * light.darkness + 0.15 * cameraShelter,
+      threshold: 0.88 - 0.12 * light.darkness - 0.05 * cameraShelter,
+      tint: lookTint.multiply(lookShade),
+      contrast: 1.05 - 0.05 * wet - 0.03 * light.darkness,
+      saturation: 1.06 - 0.16 * wet - 0.12 * light.darkness,
+      vignette: 0.2 + 0.12 * light.darkness,
+      grain: 0.012 + 0.03 * light.darkness + 0.015 * rainLevel,
+      fringe: 0.006 + 0.008 * Math.min(1, Math.abs(sim?.speed ?? 0) / 70),
+      warmth: light.sunset,
+    });
+  }
   trafficView.update({
     night: lowBeamsOn ? 1 : 0,
     // (Where the eye is: lamps facing it dazzle.)
@@ -2280,7 +2303,8 @@ renderer.setAnimationLoop((time) => {
   foxes.update(driving ? dt : 0, sim?.x ?? 0, sim?.z ?? 0, winterLevel);
   routeSignsView?.update(sim?.x ?? 0);
   if (sim) routeCard?.update(dt, sim.x);
-  renderer.render(scene, camera);
+  if (post) post.render(scene, camera, { sun: sunDirection, sunStrength: flareStrength, dt });
+  else renderer.render(scene, camera);
   // A photo is read now, while the frame's pixels are still there.
   if (photoWanted) {
     photoWanted = false;

@@ -15,6 +15,7 @@ A real-time driving simulation of a BMW M5 F10 in the browser, built on plain Th
 - **Traffic**: an intelligent-driver model with lane changes, police chases and pull-overs. Vehicles are instanced meshes, so all the traffic takes a few dozen draw calls.
 - **Autopilot**: lane keeping, curve-speed planning, overtaking, slowing through checkpoints and stopping to refuel when the tank runs low (it starts with a random amount).
 - **World**: time of day, rain, snow, fog and storms, headlight light patterns, projected sun shadows, a road-ahead minimap and door mirrors.
+- **Picture**: bloom, a grade by time of day and weather, vignette, night grain, a sun lens flare, eyes adapting in the tunnel and a view that widens with speed, all in one pass of about 1 ms.
 - **Sound**: a recorded V8 with synthesised road, wind and passing-car noise, and live Ukrainian radio.
 - **Capture**: a photo, or a 10 s, 30 s or one-minute video with sound.
 
@@ -49,7 +50,7 @@ npm run format:check   # Prettier
 - **R**: restart. **Space**: pause.
 - Touch and gamepad are supported.
 
-URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?fuel=40` (litres at the start), `?paused=1`.
+URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?fuel=40` (litres at the start), `?post=0` (no post-processing), `?paused=1`.
 
 ## Layout
 
