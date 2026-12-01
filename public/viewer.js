@@ -163,7 +163,23 @@ function placeCarOnLand(root, x, heading) {
     'YZX'
   );
 }
-document.body.dataset.capture = String(new URLSearchParams(location.search).get('capture') === '1');
+// The page's data attributes (read by the stylesheet and by tests), each
+// written only when it changes: rewriting the same values every frame made
+// the browser recheck the page's styles every frame.
+const pageData = new Proxy(
+  {},
+  {
+    set(shown, key, value) {
+      const text = String(value);
+      if (shown[key] !== text) {
+        shown[key] = text;
+        document.body.dataset[key] = text;
+      }
+      return true;
+    },
+  }
+);
+pageData.capture = String(new URLSearchParams(location.search).get('capture') === '1');
 const scene = new THREE.Scene();
 // Phones and tablets (a touch screen as the main pointer): fewer pixels, no
 // multisampling (their dense screens hide the edges), a smaller shadow map
@@ -236,7 +252,7 @@ const environment = setupEnvironment(scene, renderer, sun, { refresh: lowPower ?
 // lookup in every lit pixel); the contact shadow stays under the car, and
 // the road still shades itself under the overpasses.
 if (lowPower) sun.castShadow = false;
-document.body.dataset.lowPower = String(lowPower);
+pageData.lowPower = String(lowPower);
 // What the viewer remembers between visits (not in a capture, which must
 // come out the same each time): graphics, time of day, camera view.
 const capturing = new URLSearchParams(location.search).get('capture') === '1';
@@ -266,7 +282,7 @@ let season = remembered.season,
 seasonUniforms.winterCover.value = winterLevel;
 // Rain that wets the road and the car: in winter it falls as snow.
 const wetWeather = () => rainMode && winterLevel < 0.5;
-document.body.dataset.season = season;
+pageData.season = season;
 function applyGraphics(level) {
   graphics = level;
   const preset = graphicsPresets[level];
@@ -292,7 +308,7 @@ function applyGraphics(level) {
   grassWanted = preset.grass ?? true;
   if (grassBlades) grassBlades.mesh.visible = grassWanted && winterLevel < 0.5;
   projectedShadows = preset.projected;
-  document.body.dataset.graphics = level;
+  pageData.graphics = level;
   remembered.graphics = level;
   rememberSettings();
 }
@@ -393,14 +409,10 @@ function setHorn(on) {
   if (on === horning) return;
   horning = on;
   vehicleAudio.horn(on);
-  document.body.dataset.horn = String(on);
+  pageData.horn = String(on);
   if (on && sim) {
     const yielding = traffic.honk(sim.x, roadLateral(sim.x, sim.z));
-    document.body.dataset.hornedAt = yielding
-      ? yielding.change
-        ? 'moving over'
-        : 'hurrying'
-      : 'none';
+    pageData.hornedAt = yielding ? (yielding.change ? 'moving over' : 'hurrying') : 'none';
   }
 }
 // The paint and wheel finish, chosen in the top panel and remembered.
@@ -408,8 +420,8 @@ let look = loadLook(),
   paintMaterials = [];
 function showLook() {
   const { paint, wheels } = applyLook(paintMaterials, look);
-  document.body.dataset.paint = paint.name;
-  document.body.dataset.wheels = wheels.name;
+  pageData.paint = paint.name;
+  pageData.wheels = wheels.name;
 }
 function chooseGraphics(level) {
   applyGraphics(level);
@@ -422,7 +434,7 @@ function chooseSeason(chosen) {
   remembered.season = chosen;
   rememberSettings();
   weatherPicker.set({ season: chosen });
-  document.body.dataset.season = chosen;
+  pageData.season = chosen;
 }
 const lookPicker = setupLookPicker(document.body, {
   look,
@@ -491,7 +503,8 @@ function resetView() {
   const offset = (
     given.length === 3 && given.every(Number.isFinite)
       ? new THREE.Vector3(...given)
-      : new THREE.Vector3(4.8, 1.9, 5.6)
+      : // Straight behind the car, above its roof.
+        new THREE.Vector3(-6, 1.7, 0)
   )
     .multiplyScalar(Math.max(1, 0.9 / shownAspect()) * lensScale)
     .applyAxisAngle(up, heading);
@@ -502,11 +515,16 @@ function resetView() {
 }
 resetView();
 // Camera view: the orbiting chase camera, the driver's seat or the bonnet.
-// Every visit starts with the chase camera, from behind the car.
+// Every visit starts with the chase camera, from behind the car (as does
+// each switch back to it, and each restart).
 const seatCamera = new SeatCamera();
-let cameraView = cameraViews[remembered.camera] ? remembered.camera : 'chase';
+let cameraView = 'chase';
 const eyeAdaptation = new EyeAdaptation(0.9);
-let fovBoost = 0;
+let fovBoost = 0,
+  // (The car's brake lamps lit, for their streaks on a wet road.)
+  ownBraking = false,
+  // (How wet the chase camera's lens is, 0–1.)
+  lensWet = 0;
 function applyCameraFov() {
   camera.fov = viewFov(cameraView, camera.aspect) ?? cameraFov;
   camera.near = cameraView === 'chase' ? 0.05 : 0.02;
@@ -531,7 +549,7 @@ function setCameraView(view) {
   seatCamera.reset();
   applyCameraFov();
   if (view === 'chase') resetView();
-  document.body.dataset.cameraView = view;
+  pageData.cameraView = view;
   remembered.camera = view;
   rememberSettings();
   dayBar.setCamera(view, cameraViews[view].label);
@@ -621,10 +639,10 @@ function applyWeather(fade = 0) {
       .catch(console.error);
   $('#night').checked = nightMode;
   $('#rain').checked = rainMode;
-  document.body.dataset.night = String(nightMode);
-  document.body.dataset.rain = String(rainMode);
-  document.body.dataset.weather = weatherKind;
-  document.body.dataset.lowBeams = String(Boolean(lowBeamsOn && headlights));
+  pageData.night = String(nightMode);
+  pageData.rain = String(rainMode);
+  pageData.weather = weatherKind;
+  pageData.lowBeams = String(Boolean(lowBeamsOn && headlights));
 }
 // The headlamps' lights are out of the scene by day (see headlights.js). Once
 // loaded, the programs with them in are compiled in the background (the
@@ -768,9 +786,9 @@ function applyStructureLight() {
   if (cover > 0.05 !== inTunnel) {
     inTunnel = cover > 0.05;
     headlights?.setNight(lowBeamsOn || inTunnel);
-    document.body.dataset.lowBeams = String(Boolean(headlights && (lowBeamsOn || inTunnel)));
+    pageData.lowBeams = String(Boolean(headlights && (lowBeamsOn || inTunnel)));
   }
-  document.body.dataset.tunnel = cover.toFixed(3);
+  pageData.tunnel = cover.toFixed(3);
   const shade = sim ? deckShadeOnCar() * (1 - cover) : 0;
   // In a lorry's or a car's shadow the sun is gone from that part of the
   // body, eased so it comes over the car rather than switching.
@@ -785,8 +803,8 @@ function applyStructureLight() {
   // Its own shadow fades as it goes into another's, which already darkens
   // the road there.
   sun.shadow.intensity = 1 - 0.85 * trafficShadeLevel;
-  document.body.dataset.trafficShade = trafficShadeLevel.toFixed(3);
-  document.body.dataset.deckShade = carShade.toFixed(3);
+  pageData.trafficShade = trafficShadeLevel.toFixed(3);
+  pageData.deckShade = carShade.toFixed(3);
 }
 // In the tunnel the chase camera stays inside its walls and under its
 // vault, rather than looking at the car through the lining.
@@ -811,7 +829,7 @@ function applyDaylight() {
   sun.intensity = light.direct;
   sun.color.setRGB(...light.directColour);
   fill.intensity = light.fill;
-  document.body.dataset.timeOfDay = timeOfDay.toFixed(3);
+  pageData.timeOfDay = timeOfDay.toFixed(3);
   dayBar.update(light, { running: timeRunning, weather: shownWeather() });
   if (light.night !== nightMode || light.lowBeams !== lowBeamsOn) {
     nightMode = light.night;
@@ -1046,11 +1064,14 @@ function restart(x = 0) {
   signals.reset();
   bodyDirt?.reset();
   minimap.reset();
-  // On the road's centre line at x, heading along it.
+  // In the right-hand lane at x, heading along the road: where the
+  // self-driving car keeps to (from the middle it moved straight over, the
+  // car turned across the view at the start).
+  const lane = roadLanes.at(-1);
   sim.x = x;
-  sim.z = roadCenterZ(x);
+  sim.z = roadCenterZ(x) + lane;
   sim.heading = -Math.atan(roadCenterSlope(x));
-  trafficView.reset(x, 0);
+  trafficView.reset(x, lane);
   runTimer.reset();
   drift.reset();
   showDrift();
@@ -1117,7 +1138,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     if (sim) {
       sim.dscOff = !sim.dscOff;
-      document.body.dataset.dscOff = String(sim.dscOff);
+      pageData.dscOff = String(sim.dscOff);
       toasts.show(
         {
           label: sim.dscOff ? 'DSC OFF' : 'DSC ON',
@@ -1248,7 +1269,7 @@ new GLTFLoader().load(
       // sun's shadow pass (which see none of it) skip them.
       const cabin = mergeStaticMeshes(interior.interior, [interior.wheel]);
       interior.interior.traverse((o) => o.layers.set(cabinLayer));
-      document.body.dataset.cabinMeshes = `${cabin.before}>${cabin.after}`;
+      pageData.cabinMeshes = `${cabin.before}>${cabin.after}`;
       licensePlates.setNight(nightMode);
       contactShadow = setupContactShadow(scene, sim.layout);
       contactShadow.setNight(nightMode);
@@ -1260,8 +1281,8 @@ new GLTFLoader().load(
         idle: 0,
         name: 'Reversing lamp glow',
       });
-      document.body.dataset.waterGlassMeshes = String(bodyWater.glassMeshes.length);
-      document.body.dataset.lowBeams = String(lowBeamsOn);
+      pageData.waterGlassMeshes = String(bodyWater.glassMeshes.length);
+      pageData.lowBeams = String(lowBeamsOn);
       let triangles = 0;
       rig.root.traverse((o) => {
         if (o.isMesh) {
@@ -1293,7 +1314,7 @@ new GLTFLoader().load(
           o.castShadow = false;
         else casters++;
       });
-      document.body.dataset.carMeshes = `${body.before}>${body.after}, ${casters} casting`;
+      pageData.carMeshes = `${body.before}>${body.after}, ${casters} casting`;
       // Compile and upload what first appears later (the rear-view mirror,
       // turn signals, dust and smoke, the beam patterns) now, so none of it
       // stalls a frame when it first shows.
@@ -1321,7 +1342,7 @@ new GLTFLoader().load(
       skidMarks.warmup(renderer, camera, scene);
       warmNightPrograms();
       mainViewOnly(scene);
-      Object.assign(document.body.dataset, {
+      Object.assign(pageData, {
         loaded: 'true',
         triangles: String(triangles),
         wheels: String(rig.wheels.length),
@@ -1337,7 +1358,7 @@ new GLTFLoader().load(
       // ?at=1900 starts that many metres along the road (to look at a
       // particular place); ?paused=1 holds the car still.
       const query = new URLSearchParams(location.search);
-      if (Number(query.get('at'))) restart(Number(query.get('at')));
+      restart(Number(query.get('at')) || 0);
       // ?police: a patrol car takes up the chase a few seconds in.
       if (query.has('police')) traffic.policeIn = 5;
       // ?time=17.5 sets the time of day (hours).
@@ -1365,7 +1386,7 @@ new GLTFLoader().load(
       setTimeout(reveal, 600);
     } catch (e) {
       $('#status').textContent = 'Unable to prepare model: ' + e.message;
-      document.body.dataset.error = e.message;
+      pageData.error = e.message;
       console.error(e);
     }
   },
@@ -1650,12 +1671,12 @@ renderer.setAnimationLoop((time) => {
     if (grassBlades) grassBlades.mesh.visible = grassWanted && winterLevel < 0.5;
     if (!(timeRunning && !document.hidden)) applyDaylight();
   }
-  document.body.dataset.winter = winterLevel.toFixed(2);
+  pageData.winter = winterLevel.toFixed(2);
   rain.setSnow(winterLevel, winterLevel * stormLevel * 7);
   const flash = lightning.update(dt, camera, stormLevel * (1 - winterLevel), cameraShelter);
   const flashChanged = flash !== lightningFlash;
   lightningFlash = flash;
-  document.body.dataset.lightning = String(lightning.strikes);
+  pageData.lightning = String(lightning.strikes);
   if (flashChanged && !(timeRunning && !document.hidden)) applyDaylight();
   if (timeRunning && !document.hidden) {
     timeOfDay = wrapHours(timeOfDay + (dt * 24) / (dayCycle.minutesPerDay * 60));
@@ -1699,9 +1720,7 @@ renderer.setAnimationLoop((time) => {
     const chaser = chasedBy();
     escaping = Boolean(autopilot && driving && chaser);
     // How far behind a chasing patrol car is (m), for the tests.
-    document.body.dataset.police = traffic.chaser
-      ? String(Math.round(sim.x - traffic.chaser.x))
-      : '';
+    pageData.police = traffic.chaser ? String(Math.round(sim.x - traffic.chaser.x)) : '';
     if (chaser && chaser !== policeSeen) {
       policeSeen = chaser;
       toasts.show(
@@ -1818,7 +1837,7 @@ renderer.setAnimationLoop((time) => {
       delete input.cruiseBrake;
       delete input.cruiseGain;
     }
-    document.body.dataset.autopilot = String(autopilot);
+    pageData.autopilot = String(autopilot);
     dayBar.setAutopilot(autopilot);
     // Snow and ice: less grip all round.
     sim.gripScale = 1 - (1 - winterDriving.grip) * winterLevel;
@@ -1874,8 +1893,8 @@ renderer.setAnimationLoop((time) => {
           shown: `+${filled.litres.toFixed(1)} L`,
           note: `${Math.round(filled.cost).toLocaleString('uk-UA')} ₴ · ${(filled.cost / filled.litres).toFixed(2)} ₴/L`,
         });
-      document.body.dataset.fuel = fuelTank.litres.toFixed(2);
-      document.body.dataset.refuelling = String(Boolean(fuelTank.filling));
+      pageData.fuel = fuelTank.litres.toFixed(2);
+      pageData.refuelling = String(Boolean(fuelTank.filling));
       showRefuel();
       // Timed runs while you drive.
       const manual = !autopilot && !sim.reversing;
@@ -1998,9 +2017,9 @@ renderer.setAnimationLoop((time) => {
     // And their amber light on the road beside the car, in the dark.
     signalGlow.update(dt, sim, light.darkness, flashing);
     beamFlashGlow.update(dt, sim, light.darkness, beamFlasher.lit);
-    document.body.dataset.signal = signals.hazard ? 'hazard' : (signals.side ?? 'none');
-    document.body.dataset.highBeam = String(headlights.high);
-    document.body.dataset.beamFlashes = String(flashCount);
+    pageData.signal = signals.hazard ? 'hazard' : (signals.side ?? 'none');
+    pageData.highBeam = String(headlights.high);
+    pageData.beamFlashes = String(flashCount);
     for (let i = 0; i < rig.wheels.length; i++) {
       const w = rig.wheels[i],
         state = sim.wheels[i];
@@ -2046,9 +2065,9 @@ renderer.setAnimationLoop((time) => {
       camera,
       light: 1 - 0.8 * light.darkness,
     });
-    document.body.dataset.tyreSmoke = String(tyreSmoke.active);
-    document.body.dataset.railContact = String(Boolean(driving && sim.railContact));
-    document.body.dataset.sparks = String(sparks.active);
+    pageData.tyreSmoke = String(tyreSmoke.active);
+    pageData.railContact = String(Boolean(driving && sim.railContact));
+    pageData.sparks = String(sparks.active);
     roadside?.update(sim.x);
     skidMarks.update(dt, sim, {
       enabled: driving,
@@ -2056,11 +2075,12 @@ renderer.setAnimationLoop((time) => {
       raining: wetWeather(),
     });
     const lights = brakeLights.update(dt, pedals.brake, nightMode);
+    ownBraking = lights.braking;
     // Tail lamps light the road behind at dusk and night, more when braking.
     rearGlow.update(sim, light.darkness, lights.intensity / brakeLights.brake);
     reversingLamps.update(dt, sim.reversing);
     reverseGlow.update(sim, light.darkness, reversingLamps.level);
-    document.body.dataset.reversingLamps = String(reversingLamps.level > 0.5);
+    pageData.reversingLamps = String(reversingLamps.level > 0.5);
     interior.update(sim);
     interior.setDaylight(1 - light.darkness);
     // Ambient lighting comes up with the dusk.
@@ -2088,12 +2108,12 @@ renderer.setAnimationLoop((time) => {
       speed: driving ? sim.speed : 0,
       raining: wetWeather(),
     });
-    document.body.dataset.brakeTemperatures = brakes.heat.discs
-      .map((d) => d.surface.toFixed(1))
-      .join(',');
+    // Their small parts only with the camera close to the car.
+    brakes.setDetail(cameraView === 'chase' && camera.position.distanceTo(rig.root.position) < 6.5);
+    pageData.brakeTemperatures = brakes.heat.discs.map((d) => d.surface.toFixed(1)).join(',');
     wipers.update(dt, { raining: rainMode, speed: driving ? sim.speed : 0 });
-    document.body.dataset.wiperSweep = wipers.motion.sweep.toFixed(4);
-    document.body.dataset.wipersActive = String(wipers.motion.active);
+    pageData.wiperSweep = wipers.motion.sweep.toFixed(4);
+    pageData.wipersActive = String(wipers.motion.active);
     if (driving) bodyDirt.scrape(sim.railContact, sim, dt);
     const dirt = bodyDirt.update(dt, {
       surfaces: sim.wheels.map((w) => w.surface),
@@ -2103,10 +2123,10 @@ renderer.setAnimationLoop((time) => {
       winter: winterLevel,
       running: driving,
     });
-    document.body.dataset.bodySlush = dirt.slush.toFixed(3);
-    document.body.dataset.bodyDust = dirt.dust.toFixed(3);
-    document.body.dataset.bodyMud = dirt.mud.toFixed(3);
-    document.body.dataset.bodyWetness = bodyWater
+    pageData.bodySlush = dirt.slush.toFixed(3);
+    pageData.bodyDust = dirt.dust.toFixed(3);
+    pageData.bodyMud = dirt.mud.toFixed(3);
+    pageData.bodyWetness = bodyWater
       .update(dt, {
         // Snow settles on the car as rain does, and the wipers clear it.
         raining: rainMode && cameraShelter < 0.5,
@@ -2126,20 +2146,20 @@ renderer.setAnimationLoop((time) => {
     });
     // Moving off closes the doors, bonnet and boot.
     carOpenings.update(dt, driving ? sim.speed : 0);
-    document.body.dataset.frost = `${frost.screen.toFixed(3)} ${frost.ice.toFixed(3)}`;
+    pageData.frost = `${frost.screen.toFixed(3)} ${frost.ice.toFixed(3)}`;
     const exhaustParticles = exhaust.update(dt, sim, {
       enabled: driving,
       accelerate: pedals.accelerate,
       brake: pedals.brake,
       night: nightMode,
     });
-    document.body.dataset.exhaustParticles = String(exhaustParticles);
-    document.body.dataset.braking = String(lights.braking);
-    document.body.dataset.brakeIntensity = lights.intensity.toFixed(4);
+    pageData.exhaustParticles = String(exhaustParticles);
+    pageData.braking = String(lights.braking);
+    pageData.brakeIntensity = lights.intensity.toFixed(4);
     telemetryTime += dt;
     if (telemetryTime > 0.1) {
       telemetryTime = 0;
-      Object.assign(document.body.dataset, {
+      Object.assign(pageData, {
         driving: String(driving),
         exposure: renderer.toneMappingExposure.toFixed(3),
         cameraFov: camera.fov.toFixed(2),
@@ -2225,8 +2245,8 @@ renderer.setAnimationLoop((time) => {
   }
   shiftShake.apply(camera, innerWidth, innerHeight, reducedMotion.matches ? 0 : roadJolt.cameraY);
   rain.update(dt, camera, sim, nightMode);
-  document.body.dataset.orbit = String(controls.autoRotate);
-  document.body.dataset.cameraAzimuth = controls.getAzimuthalAngle().toFixed(4);
+  pageData.orbit = String(controls.autoRotate);
+  pageData.cameraAzimuth = controls.getAzimuthalAngle().toFixed(4);
   environment.update(dt, camera, rig?.root.position);
   grassBlades?.update(dt);
   // Bridges, the tunnel and signs stand at their places from the first frame.
@@ -2257,6 +2277,10 @@ renderer.setAnimationLoop((time) => {
       Math.min(1, Math.max(0, sunDirection.y * 10)) *
       (1 - cameraShelter)
     : 0;
+  // Rain gathers on the lens of the camera behind the car over a few
+  // seconds and dries off as slowly, out of it or under the tunnel's roof.
+  const lensWanted = cameraView === 'chase' && wetWeather() ? rainLevel * (1 - cameraShelter) : 0;
+  lensWet += (lensWanted - lensWet) * (1 - Math.exp(-dt / (lensWanted > lensWet ? 4 : 2.5)));
   if (post) {
     const wet = Math.max(rainLevel, 0.7 * fogLevel);
     lookTint.setRGB(1, 1, 1).lerp(sunsetTint, 0.7 * light.sunset);
@@ -2273,6 +2297,8 @@ renderer.setAnimationLoop((time) => {
       grain: 0.012 + 0.03 * light.darkness + 0.015 * rainLevel,
       fringe: 0.006 + 0.008 * Math.min(1, Math.abs(sim?.speed ?? 0) / 70),
       warmth: light.sunset,
+      lensRain: lensWet,
+      lensWind: Math.min(1, Math.abs(sim?.speed ?? 0) / 40),
     });
   }
   trafficView.update({
@@ -2284,8 +2310,11 @@ renderer.setAnimationLoop((time) => {
     sunlight,
     x: sim?.x ?? 0,
     dt,
+    // A wet road after dark: the lamps' streaks on it.
+    wet: lowBeamsOn && wetWeather() ? rainLevel : 0,
+    own: sim && rig ? { x: sim.x, z: sim.z, heading: sim.heading, brake: ownBraking } : null,
   });
-  document.body.dataset.traffic = String(traffic.vehicles.length);
+  pageData.traffic = String(traffic.vehicles.length);
   speedCameras.update(sim?.x ?? 0, dt, sunDirection, sunlight);
   powerLines.update(sim?.x ?? 0, sunDirection, sunlight);
   roadside?.shadow(sunDirection, sunlight);

@@ -104,6 +104,11 @@ const finalVertex = `
 `;
 
 const finalFragment = `
+  uniform sampler2D drops;
+  uniform float lensRain;
+  uniform float lensWind;
+  uniform float lensSlide;
+  uniform float lensClock;
   uniform sampler2D scene;
   uniform sampler2D bloom;
   uniform float bloomStrength;
@@ -133,12 +138,34 @@ const finalFragment = `
     vec2 centred = vUv - .5;
     float edge = dot(centred, centred);
     // A little colour fringing toward the corners.
-    vec2 shift = centred * edge * fringe;
-    vec3 c = vec3(
-      texture2D(scene, vUv - shift).r,
-      texture2D(scene, vUv).g,
-      texture2D(scene, vUv + shift).b
-    );
+    vec3 c = texture2D(scene, vUv).rgb;
+    // (Only toward the edges, where it shows: two more reads there.)
+    if (edge > .04 && fringe > 0.) {
+      vec2 shift = centred * edge * fringe;
+      c.r = texture2D(scene, vUv - shift).r;
+      c.b = texture2D(scene, vUv + shift).b;
+    }
+    // Raindrops on the lens: each bends the picture behind it a little,
+    // comes and dries in its turn; at speed they slide slowly down. (Both
+    // clocks are kept going smoothly by the frames, so a change of speed
+    // moves nothing at once.)
+    if (lensRain > 0.) {
+      vec2 p = vUv * vec2(aspect, 1.) * 2.4;
+      p.y += lensSlide;
+      vec4 d = texture2D(drops, p);
+      float life = fract(d.b + lensClock);
+      // (Fewer at speed: the wind blows them off.)
+      float on = d.a * smoothstep(0., .05, life) * (1. - smoothstep(.4, .75, life)) *
+        lensRain * (1. - .55 * lensWind) * .9;
+      if (on > .01) {
+        vec2 n = d.rg * 2. - 1.;
+        vec3 seen = texture2D(scene, vUv - n * vec2(.022 / aspect, .022)).rgb;
+        // Darker at its rim, a glint low on it.
+        seen *= 1. - .35 * dot(n, n);
+        seen += .18 * pow(max(0., -n.y), 4.);
+        c = mix(c, seen, on);
+      }
+    }
     // Laid on as a screen does: the glow lightens what is dark round a
     // lamp, and what is already bright does not burn out.
     vec3 glow = min(texture2D(bloom, vUv).rgb * bloomStrength, vec3(1.));
@@ -198,6 +225,44 @@ const finalFragment = `
     );
 }
 
+// The drops' map, tiling: in each drop its surface's slope (red, green:
+// how it bends the light), when it comes and goes (blue) and where it is
+// (alpha, soft-edged).
+function dropMap(size = 256, count = 70) {
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) data.set([128, 128, 0, 0], i * 4);
+  let seed = 11;
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  for (let k = 0; k < count; k++) {
+    const r = 3 + random() ** 2 * 11,
+      cx = random() * size,
+      cy = random() * size,
+      phase = Math.round(random() * 255),
+      // A little taller than wide, sagging.
+      sy = 1 + random() * 0.4;
+    for (let y = Math.floor(cy - r * sy - 1); y <= cy + r * sy + 1; y++)
+      for (let x = Math.floor(cx - r - 1); x <= cx + r + 1; x++) {
+        const dx = (x - cx) / r,
+          dy = (y - cy) / (r * sy),
+          q = dx * dx + dy * dy;
+        if (q >= 1) continue;
+        const i = ((((y % size) + size) % size) * size + (((x % size) + size) % size)) * 4;
+        // Over a drop already there, the nearer centre wins.
+        if (data[i + 3] > 0 && q > 0.5) continue;
+        const z = Math.sqrt(1 - q);
+        data[i] = Math.round(128 + 127 * dx * (1 - 0.5 * z));
+        data[i + 1] = Math.round(128 + 127 * dy * (1 - 0.5 * z));
+        data[i + 2] = phase;
+        data[i + 3] = Math.round(255 * Math.min(1, (1 - q) * 6));
+      }
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 const mipCount = 5;
 
 export function setupPostProcessing(renderer, { samples = 4 } = {}) {
@@ -212,6 +277,9 @@ export function setupPostProcessing(renderer, { samples = 4 } = {}) {
     stencilBuffer: true,
   });
   sceneTarget.texture.colorSpace = THREE.SRGBColorSpace;
+  // The depth is read only for the sun's flare: resolved from the
+  // multisampled buffer only while the sun is in view; the stencil never.
+  sceneTarget.resolveStencilBuffer = false;
   // (three.js tone-maps and encodes for display only for the screen or a
   // headset's target: as one, the scene comes out here as on screen.)
   sceneTarget.isXRRenderTarget = true;
@@ -262,6 +330,11 @@ export function setupPostProcessing(renderer, { samples = 4 } = {}) {
       sunStrength: { value: 0 },
       aspect: { value: 1 },
       warmth: { value: 0 },
+      drops: { value: dropMap() },
+      lensRain: { value: 0 },
+      lensWind: { value: 0 },
+      lensSlide: { value: 0 },
+      lensClock: { value: 0 },
     },
     depthTest: false,
     depthWrite: false,
@@ -297,6 +370,8 @@ export function setupPostProcessing(renderer, { samples = 4 } = {}) {
 
   return {
     sceneTarget,
+    // `lensRain` (0–1) how many raindrops are on the lens, `lensWind` (0–1)
+    // how fast they are swept off.
     // The look: `bloom` its strength (0 for none) and `threshold` (how
     // bright, in display values, a thing must be to glow), `tint`, `contrast`,
     // `saturation`, `vignette`, `grain`, `fringe`; and the sun, a direction
@@ -305,17 +380,25 @@ export function setupPostProcessing(renderer, { samples = 4 } = {}) {
       u.bloomStrength.value = look.bloom ?? 0;
       if (look.threshold !== undefined) bright.uniforms.threshold.value = look.threshold;
       if (look.tint) u.tint.value.copy(look.tint);
-      for (const key of ['contrast', 'saturation', 'vignette', 'grain', 'fringe', 'warmth'])
+      for (const key of [
+        'contrast',
+        'saturation',
+        'vignette',
+        'grain',
+        'fringe',
+        'warmth',
+        'lensRain',
+        'lensWind',
+      ])
         if (look[key] !== undefined) u[key].value = look[key];
     },
     // Draws `scene` through `camera` with these touches, onto the screen.
     render(scene, camera, { sun = null, sunStrength = 0, dt = 0 } = {}) {
       resize();
-      renderer.setRenderTarget(sceneTarget);
-      renderer.render(scene, camera);
       // Where the sun is on the screen, if ahead.
       u.sunStrength.value = 0;
       if (sun && sunStrength > 0.01) {
+        camera.updateMatrixWorld();
         camera.getWorldDirection(forward);
         if (forward.dot(sun) > 0.2) {
           sunAt.copy(camera.position).addScaledVector(sun, 500).project(camera);
@@ -325,6 +408,9 @@ export function setupPostProcessing(renderer, { samples = 4 } = {}) {
           }
         }
       }
+      sceneTarget.resolveDepthBuffer = u.sunStrength.value > 0;
+      renderer.setRenderTarget(sceneTarget);
+      renderer.render(scene, camera);
       if (u.bloomStrength.value > 0.001) {
         bright.uniforms.texel.value.set(1 / size.x, 1 / size.y);
         draw(bright, mips[0]);
@@ -344,6 +430,9 @@ export function setupPostProcessing(renderer, { samples = 4 } = {}) {
         renderer.autoClear = autoClear;
       }
       u.time.value = (u.time.value + dt) % 1000;
+      // (Each in whole turns of its own, so wrapping round shows no jump.)
+      u.lensSlide.value = (u.lensSlide.value + dt * 0.35 * u.lensWind.value) % 1;
+      u.lensClock.value = (u.lensClock.value + dt * (0.06 + 0.2 * u.lensWind.value)) % 1;
       draw(final, null);
     },
     dispose() {

@@ -1041,7 +1041,7 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
   // the tunnel): a warm fan ahead of each from its headlamps and a red glow
   // behind from its tail lamps, soft additive patches as the car's own
   // tail-lamp glow is (see rear-glow.js), two draws for all of them.
-  const lampPool = (name, colour, opacity, draw) => {
+  const lampPool = (name, colour, opacity, draw, count = capacity) => {
     const canvas = document.createElement('canvas');
     canvas.width = 128;
     canvas.height = 64;
@@ -1070,7 +1070,7 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
         // each time).
         forceSinglePass: true,
       }),
-      capacity
+      count
     );
     pool.frustumCulled = false;
     pool.count = 0;
@@ -1196,6 +1196,49 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
   const poolAt = new THREE.Vector3(),
     poolSize = new THREE.Vector3(),
     flatTurn = new THREE.Quaternion();
+  // On a wet road after dark each lamp's light lies on it as a long streak
+  // running from under the lamp toward the eye (its reflection smeared by
+  // the wet asphalt): a flat patch along the way to the eye, which from a
+  // driver's height reads as an upright streak. Headlamps facing the eye
+  // and tail lamps facing away; one draw for all of them, the car's own
+  // tail lamps too.
+  const streaks = lampPool(
+    'Wet road lamp streaks',
+    new THREE.Color(1, 1, 1),
+    0.9,
+    (g, w, h) =>
+      paintPool(
+        g,
+        w,
+        h,
+        (along, across) =>
+          Math.exp(-((across / 0.42) ** 2) * 3) * (0.25 + 0.75 * Math.exp(-along * 2.4))
+      ),
+    capacity * 4 + 2
+  );
+  streaks.setColorAt(0, new THREE.Color(1, 1, 1));
+  const up = new THREE.Vector3(0, 1, 0);
+  const streakColour = new THREE.Color(),
+    headStreak = new THREE.Color(1, 0.9, 0.75),
+    tailStreak = new THREE.Color(1, 0.1, 0.06);
+  let streakCount = 0;
+  // A streak from the lamp at (lx, lz) toward `eye`, `strength` 0–1.
+  const addStreak = (eye, lx, lz, strength, tint) => {
+    if (strength < 0.02 || streakCount >= streaks.instanceMatrix.count) return;
+    const tx = eye.x - lx,
+      tz = eye.z - lz,
+      away = Math.hypot(tx, tz);
+    if (away < 2) return;
+    const length = Math.min(16, 1.5 + away * 0.22),
+      dx = tx / away,
+      dz = tz / away;
+    flatTurn.setFromAxisAngle(up, Math.atan2(-dz, dx));
+    poolAt.set(lx + (dx * length) / 2, 0.025, lz + (dz * length) / 2);
+    poolSize.set(length, 1, 0.5 + away * 0.004);
+    matrix.compose(poolAt, flatTurn, poolSize);
+    streaks.setMatrixAt(streakCount, matrix);
+    streaks.setColorAt(streakCount++, streakColour.copy(tint).multiplyScalar(strength));
+  };
 
   const rideRange = 220;
   const matrix = new THREE.Matrix4(),
@@ -1247,7 +1290,12 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
       x = 0,
       dt = 0,
       eye = null,
+      // How wet the road is after dark (0–1), for the lamps' streaks; and
+      // the car's own tail lamps {x, z, heading, brake}, lit.
+      wet = 0,
+      own = null,
     } = {}) {
+      streakCount = 0;
       // Flatten onto the road (y = 0.02) along the sun's direction, the sun
       // kept off the horizon so shadows stay a sensible length.
       const showShadows = Boolean(sun) && sunlight > 0.02;
@@ -1403,6 +1451,38 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
               }
             }
           }
+          // On a wet road: its lamps' streaks toward the eye, out of the
+          // tunnel (whose road is dry).
+          if (eye && wet > 0.02) {
+            const tx = eye.x - v.x,
+              tz = eye.z - position.z,
+              away = Math.hypot(tx, tz);
+            const fade = wet * (1 - Math.min(1, tunnelCover(v.x, v.lat))) * (1 - away / 260);
+            if (fade > 0.02) {
+              const facing = away > 1 ? (c * tx - s * tz) / away : 0;
+              const head = Math.max(0, facing) ** 1.5 * fade,
+                tail = Math.max(0, -facing) ** 1.5 * fade * (braking ? 1 : 0.6);
+              for (const side of [-1, 1]) {
+                const off = side * (v.width / 2 - 0.35);
+                if (head > 0.02)
+                  addStreak(
+                    eye,
+                    v.x + c * (front + 0.1) + s * off,
+                    position.z - s * (front + 0.1) + c * off,
+                    head,
+                    headStreak
+                  );
+                if (tail > 0.02)
+                  addStreak(
+                    eye,
+                    v.x - c * (front + 0.1) + s * off,
+                    position.z + s * (front + 0.1) + c * off,
+                    tail,
+                    tailStreak
+                  );
+              }
+            }
+          }
         }
       }
       for (const [type, list] of Object.entries(meshes))
@@ -1421,6 +1501,23 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
       shadow.count = shadows;
       shadow.instanceMatrix.needsUpdate = true;
       headPool.count = tailPool.count = pools;
+      // The car's own tail lamps' streaks.
+      if (own && eye && wet > 0.02) {
+        const c = Math.cos(own.heading),
+          s = Math.sin(own.heading);
+        for (const side of [-0.62, 0.62])
+          addStreak(
+            eye,
+            own.x - 2.35 * c + s * side,
+            own.z + 2.35 * s + c * side,
+            wet * (own.brake ? 0.8 : 0.45),
+            tailStreak
+          );
+      }
+      streaks.count = streakCount;
+      streaks.visible = streakCount > 0;
+      streaks.instanceMatrix.needsUpdate = true;
+      if (streaks.instanceColor) streaks.instanceColor.needsUpdate = true;
       glare.count = glares;
       glare.visible = glares > 0;
       glare.instanceMatrix.needsUpdate = true;

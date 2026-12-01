@@ -146,14 +146,22 @@ export function setupMinimap(container) {
   const trail = [];
   let elapsed = 0,
     trailDistance = -Infinity;
+  // The panel's size, read when it changes (read every frame, after the
+  // page's data attributes changed, it made the browser lay out the page
+  // again each time).
+  let shownW = 0,
+    shownH = 0;
   function resize() {
+    shownW = container.clientWidth;
+    shownH = container.clientHeight;
     const ratio = Math.min(2, devicePixelRatio || 1);
-    canvas.width = Math.round(container.clientWidth * ratio);
-    canvas.height = Math.round(container.clientHeight * ratio);
+    canvas.width = Math.round(shownW * ratio);
+    canvas.height = Math.round(shownH * ratio);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
   resize();
   addEventListener('resize', resize);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(container);
   const roundRect = (x, y, w, h, r) => {
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, r);
@@ -165,7 +173,7 @@ export function setupMinimap(container) {
     },
     // `vehicles`: the traffic (see traffic.js), drawn as small blocks.
     update(dt, simulation, vehicles = []) {
-      if (!simulation || container.offsetWidth === 0) return;
+      if (!simulation || shownW === 0) return;
       if (simulation.distance - trailDistance > 3 || simulation.distance < trailDistance) {
         trailDistance = simulation.distance;
         trail.push([simulation.x, simulation.z]);
@@ -174,8 +182,8 @@ export function setupMinimap(container) {
       elapsed -= dt;
       if (elapsed > 0) return;
       elapsed = 1 / 20;
-      const w = container.clientWidth,
-        h = container.clientHeight,
+      const w = shownW,
+        h = shownH,
         { ahead, behind } = minimapView;
       // A full panel has the land's profile under the map; a small one (a
       // phone's) one line of figures.

@@ -75,11 +75,32 @@ function annularSector(inner, outer, angle, halfAngle) {
   return shape;
 }
 
+// A material drawn on plain meshes and on instanced ones alike makes three.js
+// switch its shader program at every draw (some 30 times a frame for the
+// brakes): instanced meshes get a twin of it, kept in step (see syncTwin).
+const twins = new WeakMap();
+function instancedTwin(material) {
+  let twin = twins.get(material);
+  if (!twin) {
+    twin = material.clone();
+    twin.onBeforeCompile = material.onBeforeCompile;
+    twin.customProgramCacheKey = material.customProgramCacheKey;
+    twins.set(material, twin);
+  }
+  return twin;
+}
+function syncTwin(material) {
+  const twin = twins.get(material);
+  if (!twin) return;
+  twin.color.copy(material.color);
+  twin.emissive.copy(material.emissive);
+  twin.emissiveIntensity = material.emissiveIntensity;
+}
+
 function repeatMesh(geometry, material, matrices, name) {
-  const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
+  const mesh = new THREE.InstancedMesh(geometry, instancedTwin(material), matrices.length);
   mesh.name = name;
   matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-  mesh.castShadow = true;
   mesh.computeBoundingSphere();
   return mesh;
 }
@@ -242,9 +263,6 @@ function createCaliper(spec, front, blue, hardware) {
     motor.name = 'Rear electric parking brake actuator';
     group.add(motor);
   }
-  group.traverse((mesh) => {
-    if (mesh.isMesh) mesh.castShadow = true;
-  });
   return group;
 }
 
@@ -331,7 +349,6 @@ export function setupBrakes(rig) {
       const plate = new THREE.Mesh(plateGeometry, [metal, edgeMaterial]);
       plate.name = 'Drilled friction plate';
       plate.position.z = z;
-      plate.castShadow = true;
       rotor.add(plate);
     }
     const vaneMatrices = [];
@@ -381,15 +398,41 @@ export function setupBrakes(rig) {
     wheel.mount.add(caliper);
     return { wheel, spec, rotor, caliper, metal, edgeMaterial, index: i, scale };
   });
+  // The small parts (pins, vanes, pad hardware, piston lobes, bridges, the
+  // hats, the parking brake motors) only seen close up: hidden from farther
+  // off (from the usual chase view they are lost behind the spokes), some
+  // 30 draws fewer. (Nor do any of the brakes cast a sun shadow: they are
+  // inside the wheels.)
+  const details = [];
+  for (const { rotor, caliper } of assemblies)
+    for (const root of [rotor, caliper])
+      root.traverse((o) => {
+        if (
+          o.isInstancedMesh ||
+          o.name === 'Unheated aluminium disc hat' ||
+          o.name === 'Rear electric parking brake actuator'
+        )
+          details.push(o);
+      });
+  let detailed = true;
   return {
     heat,
     assemblies,
+    details,
+    // Shows the small parts or not.
+    setDetail(shown) {
+      if (shown === detailed) return;
+      detailed = shown;
+      for (const o of details) o.visible = shown;
+    },
     reset() {
       heat.reset();
       for (const assembly of assemblies) {
         assembly.metal.emissiveIntensity = 0;
         assembly.metal.color.copy(coldIron);
         assembly.edgeMaterial.emissiveIntensity = 0;
+        syncTwin(assembly.metal);
+        syncTwin(assembly.edgeMaterial);
       }
     },
     update(dt, state) {
@@ -409,6 +452,8 @@ export function setupBrakes(rig) {
         assembly.metal.emissiveIntensity = glow * 3;
         assembly.edgeMaterial.emissive.copy(assembly.metal.emissive);
         assembly.edgeMaterial.emissiveIntensity = glow * 0.65;
+        syncTwin(assembly.metal);
+        syncTwin(assembly.edgeMaterial);
       }
     },
   };
