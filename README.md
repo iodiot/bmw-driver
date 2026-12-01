@@ -42,12 +42,12 @@ npm run format:check   # Prettier
 
 ## Controls
 
-- **W / S** or arrows: accelerate and brake. **A / D**: steer. **Shift**: handbrake. The car drives itself until you press a driving key.
+- **W / S** or arrows: accelerate and brake. **A / D**: steer. **Space** or **Shift**: handbrake. The car drives itself until you press a driving key.
 - **C**: camera (chase, driver's seat, bonnet).
 - **Q / E**: turn signals. **H**: high-beam assistant.
 - **M**: sound. **N**: next radio station.
 - **P**: photo. **V / L**: 10 s or 30 s video.
-- **R**: restart. **Space**: pause.
+- **R**: restart. **Esc**: pause.
 - Touch and gamepad are supported.
 
 URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?fuel=40` (litres at the start), `?post=0` (no post-processing), `?paused=1`.

@@ -124,7 +124,7 @@ export function setupDayBar(
         <path class="moon" d="M17.5 17.2A7.2 7.2 0 0 1 8.8 8.5a7.2 7.2 0 1 0 8.7 8.7z"/>
       </svg>
       <b class="day-clock">13:00</b>
-      <button type="button" class="day-fps" data-level="good" title="Frames per second · graphics: Auto (click to change)"><i></i><b>–</b> FPS</button>
+      <button type="button" class="day-fps" data-level="good" title="Frames per second · graphics: Auto (click to change)"><i></i><b>–</b><span class="fps-unit"> FPS</span></button>
     </div>
     <div class="day-buttons">
       <button type="button" class="day-time" aria-label="Time of day" title="Time of day" aria-expanded="false">${icon('day')}</button>
@@ -268,7 +268,14 @@ export function setupDayBar(
         : 'Radio off (N: Ukrainian stations)';
     },
     // Frames per second, with a dot: green from 55, amber from 30, red below.
+    // Paused: the readout says so instead of a frame rate.
+    setPaused(paused) {
+      if (fps.dataset.paused === String(paused)) return;
+      fps.dataset.paused = String(paused);
+      if (paused) fpsValue.textContent = 'PAUSED';
+    },
     setFps(value) {
+      if (fps.dataset.paused === 'true') return;
       const shown = String(Math.round(value));
       if (fpsValue.textContent !== shown) fpsValue.textContent = shown;
       const level = value >= 55 ? 'good' : value >= 30 ? 'fair' : 'low';

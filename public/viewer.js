@@ -1000,6 +1000,9 @@ let padPrevious = [];
 function setDriving(value) {
   driving = Boolean(value && sim);
   clearInput();
+  // (Paused, the scene is redrawn only now and then: the panel says so
+  // rather than showing a frame rate that means nothing.)
+  dayBar.setPaused(!driving && Boolean(sim));
   $('#pause').textContent = driving ? 'Pause' : 'Drive';
   $('#pause').setAttribute('aria-pressed', String(driving));
 }
@@ -1098,6 +1101,7 @@ const actions = {
   KeyA: 'left',
   KeyD: 'right',
   // Shift: the handbrake, held.
+  Space: 'handbrake',
   ShiftLeft: 'handbrake',
   ShiftRight: 'handbrake',
 };
@@ -1115,10 +1119,13 @@ addEventListener('keydown', (e) => {
   // presses a focused button.
   if (e.target.closest?.('input,textarea,select')) return;
   const onControl = e.target.closest?.('button,summary,a');
-  if (e.code === 'Space') {
-    if (onControl) return;
+  // Space is the handbrake (see `actions`), but presses a focused button.
+  if (e.code === 'Space' && onControl) return;
+  // Esc pauses and drives on; a picker open on the panel closes first.
+  if (e.code === 'Escape') {
+    if (e.repeat || document.querySelector('.look-picker:not([hidden])')) return;
     e.preventDefault();
-    if (!e.repeat) setDriving(!driving);
+    setDriving(!driving);
     return;
   }
   if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey) {
