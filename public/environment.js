@@ -242,7 +242,8 @@ export function createSky(night = { value: 0 }, rain = { value: 0 }, sunset = { 
 
 // `refresh`: seconds between captures of the sky's reflection while it
 // changes (longer on phones).
-export function setupEnvironment(scene, renderer, sun, { refresh = 1.5 } = {}) {
+// `lite`: on a phone, the sky's photograph at half its size.
+export function setupEnvironment(scene, renderer, sun, { refresh = 1.5, lite = false } = {}) {
   const night = { value: 0 };
   const sunset = { value: 0 };
   const rain = { value: 0 };
@@ -303,7 +304,7 @@ export function setupEnvironment(scene, renderer, sun, { refresh = 1.5 } = {}) {
     photoTarget = 1,
     lightDirection = celestialDirections.sun;
   new THREE.TextureLoader().load(
-    new URL('./assets/sky/sky-day.jpg', import.meta.url).href,
+    new URL(`./assets/sky/${lite ? 'sky-day-2k.jpg' : 'sky-day.jpg'}`, import.meta.url).href,
     (texture) => {
       texture.colorSpace = THREE.NoColorSpace;
       texture.generateMipmaps = false;

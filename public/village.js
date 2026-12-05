@@ -772,8 +772,20 @@ export function setupVillage(scene) {
     };
   });
   let time = 0;
+  const lampAt = new THREE.Vector3();
   return {
     yards,
+    // Where the lit street lamps stand (world x and z by turns, pushed onto
+    // `out`): their light streaks a wet road.
+    lamps(out = []) {
+      if (poolMaterial.opacity < 0.02) return out;
+      for (const yard of yards) {
+        if (!yard.pool || !yard.group.visible) continue;
+        yard.pool.getWorldPosition(lampAt);
+        out.push(lampAt.x, lampAt.z);
+      }
+      return out;
+    },
     // Places the yards at their nearest occurrence to x; `night` (0–1)
     // lights the windows; `sun` and `strength` lay their shadows.
     // `dt` moves the chimney smoke (in winter).

@@ -45,6 +45,8 @@ const scenes = [
   // Back the next day: the time last played (night) is remembered, and the
   // day comes on after loading.
   { name: 'night-to-day', query: 'at=1200&time=13', stored: { time: 22.5 } },
+  // The real road, with its villages' buildings.
+  { name: 'route', query: 'route=n08&at=1200&time=13' },
 ];
 
 const metrics = [

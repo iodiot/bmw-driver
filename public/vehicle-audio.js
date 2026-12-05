@@ -101,6 +101,27 @@ export function passingWhoosh(player, vehicles) {
   }
   return loudest;
 }
+// The pitch of the whoosh of the car going by nearest (see passingWhoosh):
+// higher as it comes, lower as it goes, by how fast it closes along the line
+// to it (the Doppler shift, at 343 m/s for sound), 1 with none near.
+export function passingPitch(player, vehicles) {
+  let nearest = null,
+    best = Infinity;
+  for (const v of vehicles) {
+    const along = v.x - player.x,
+      across = v.lat - player.lat;
+    const d = Math.hypot(along, across);
+    if (d > 40 || d >= best) continue;
+    best = d;
+    nearest = { along, d, v };
+  }
+  if (!nearest) return 1;
+  const { along, d, v } = nearest;
+  // Its speed relative to the car along the road, then toward or away.
+  const relative = v.oncoming ? -(player.speed + v.speed) : v.speed - player.speed;
+  const away = (relative * along) / Math.max(d, 1);
+  return Math.min(1.3, Math.max(0.75, 343 / (343 + away)));
+}
 // The air the car itself pushes through: a rush rising with speed, from
 // nothing in town to loud at 250 km/h (0–1).
 export const airflowLevel = (speed) => Math.min(1, Math.max(0, (speed - 14) / 56)) ** 1.5;
@@ -313,7 +334,8 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
     gains = new Map(),
     filters = new Map(),
     cooldown = { bump: 0, rail: 0, crash: 0 };
-  let hornVoice = null;
+  let hornVoice = null,
+    lastGear = 0;
   let bumpPeak = 0,
     railPeak = 0,
     crashPeak = 0,
@@ -467,6 +489,7 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
     // a car going by.
     layer('airflow', noiseBuffer, [['bandpass', 800, 0.6]]);
     layer('pass', noiseBuffer, [['bandpass', 520, 0.8]]);
+    layer('whistle', noiseBuffer, [['bandpass', 2600, 9]]);
     // Metal on metal: the recorded scrape, brighter the faster it slides;
     // without it, two narrow resonances over the noise.
     if (samples.has('scrape'))
@@ -630,6 +653,32 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
         );
       }
     knocks++;
+  }
+  // The gearbox's click on a change (up a little sharper than down), in
+  // the cabin: past the cabin's filter, as the indicator's relay is.
+  function shiftClick(up) {
+    const now = context.currentTime;
+    const click = context.createBufferSource(),
+      band = context.createBiquadFilter(),
+      clickGain = context.createGain();
+    click.buffer = noiseBuffer;
+    band.type = 'bandpass';
+    band.frequency.value = up ? 1500 : 1150;
+    band.Q.value = 1.2;
+    clickGain.gain.setValueAtTime(0.07, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+    click.connect(band).connect(clickGain).connect(master);
+    click.start(now, Math.random());
+    click.stop(now + 0.04);
+    const thunk = context.createOscillator(),
+      thunkGain = context.createGain();
+    thunk.frequency.setValueAtTime(up ? 95 : 80, now);
+    thunk.frequency.exponentialRampToValueAtTime(45, now + 0.08);
+    thunkGain.gain.setValueAtTime(0.09, now);
+    thunkGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+    thunk.connect(thunkGain).connect(master);
+    thunk.start(now);
+    thunk.stop(now + 0.12);
   }
   async function unlock() {
     if (!sound.checked) return;
@@ -844,6 +893,7 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
         winter = 0,
         wind = 0,
         passing = 0,
+        passingPitch: passShift = 1,
         siren: sirenAt = Infinity,
       }
     ) {
@@ -934,6 +984,12 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
         knock(bump, false);
         cooldown.bump = knockSettings.bump.cooldown;
       }
+      // A gear change, heard in the cabin: the gearbox's clutches taking up
+      // with a dry click and a soft thunk through the floor.
+      const gear = simulation?.powertrain?.gear;
+      if (audible && driving && inside && lastGear > 0 && gear > 0 && gear !== lastGear)
+        shiftClick(gear > lastGear);
+      lastGear = gear;
       data.audioKnocks = String(knocks);
       const level = (name, value) => gains.get(name).gain.setTargetAtTime(value, now, 0.07);
       engineBus.gain.setTargetAtTime(road.engine, now, 0.08);
@@ -961,6 +1017,12 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
       level('airflow', air * (inside ? 0.07 : 0.14));
       tune('airflow', 600 + 900 * air);
       level('pass', passing * (inside ? 0.22 : 0.4));
+      tune('pass', 520 * passShift);
+      pitch('pass', passShift, 0.06);
+      // Inside at speed, the wind whistling round the windscreen's pillars
+      // and the mirrors, higher the faster.
+      level('whistle', inside ? 0.05 * air * air : 0);
+      tune('whistle', 2300 + 1600 * air);
       pitch('snow', road.snowRate, 0.1);
       tune('howl', 520 + 520 * gusts);
       gains.get('scrape').gain.setTargetAtTime(road.scrape, now, 0.03);

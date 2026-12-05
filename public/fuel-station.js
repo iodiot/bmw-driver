@@ -756,8 +756,21 @@ export function setupFuelStation(scene) {
     groupShadow(scene, group, 'Fuel station shadow', { height: 0.07 }),
     groupShadow(scene, sign.group, 'Fuel price sign shadow'),
   ];
+  const lampAt = new THREE.Vector3();
   return {
     group,
+    // Where the canopy's lamps hang (world x and z by turns, pushed onto
+    // `out`), while lit: their light streaks a wet road.
+    lamps(out = []) {
+      if (!group.visible || !pool.visible) return out;
+      group.updateMatrixWorld();
+      for (const x of [-16, 0, 16])
+        for (const z of [pumpRow - 3.5, pumpRow + 3.5]) {
+          lampAt.set(x, 5.5, z).applyMatrix4(group.matrixWorld);
+          out.push(lampAt.x, lampAt.z);
+        }
+      return out;
+    },
     // Places it at its nearest occurrence to x; `night` (0–1) lights the
     // canopy, the shop and the sign; `sun` and `strength` lay its shadow.
     update(x, night = 0, sun = null, strength = 0) {

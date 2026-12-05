@@ -40,6 +40,7 @@ import { collideWithSolids } from './obstacles.js';
 import { route, routeName } from './route.js';
 import { setupRouteSigns } from './route-signs.js';
 import { setupRouteCard } from './route-card.js';
+import { setupTripSummary } from './trip-summary.js';
 import { DriftScore, driftRules } from './drift.js';
 import { seasonUniforms, snowOnScene, stepSeason, winterDriving } from './season.js';
 import { setupToasts } from './toasts.js';
@@ -51,7 +52,7 @@ import { setupInstruments } from './instruments.js';
 import { setupSuspensionDisplay } from './suspension-display.js';
 import { GearShiftShake } from './shift-shake.js';
 import { RoadJolt } from './road-jolt.js';
-import { passingWhoosh, setupVehicleAudio } from './vehicle-audio.js';
+import { passingWhoosh, passingPitch, setupVehicleAudio } from './vehicle-audio.js';
 import { setupSkidMarks } from './skid-marks.js';
 import { setupLicensePlates } from './license-plates.js';
 import { EyeAdaptation, speedFov } from './camera-feel.js';
@@ -77,6 +78,7 @@ import {
 } from './lane-keeping.js';
 import { setupSparks } from './sparks.js';
 import { setupMinimap, keepClear } from './minimap.js';
+import { Haptics } from './haptics.js';
 import { setMirrorInterval, setupMirrors, setupRearViewMirror } from './mirrors.js';
 import { createWeatherCycle, isWet, weatherCycle } from './weather-cycle.js';
 import { setupLightning } from './lightning.js';
@@ -129,6 +131,9 @@ const minimap = setupMinimap($('#minimap'));
 keepClear($('#minimap'), [$('.day-bar'), $('.drive-hint')]);
 const shiftShake = new GearShiftShake();
 const roadJolt = new RoadJolt();
+const haptics = new Haptics();
+// The connected gamepad this frame, if any.
+let gamepad = null;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const vehicleAudio = setupVehicleAudio({
   sound: $('#sound'),
@@ -250,7 +255,10 @@ scene.add(sun.target);
 const fill = new THREE.HemisphereLight(0xa0caff, 0x243246, 1);
 fill.position.set(-2, 2, -4);
 scene.add(fill);
-const environment = setupEnvironment(scene, renderer, sun, { refresh: lowPower ? 20 : 1.5 }),
+const environment = setupEnvironment(scene, renderer, sun, {
+    refresh: lowPower ? 20 : 1.5,
+    lite: lowPower,
+  }),
   road = setupRoad(scene, { lite: lowPower });
 // Phones: no sun shadow map at all (a pass drawing the car again, and a
 // lookup in every lit pixel); the contact shadow stays under the car, and
@@ -333,6 +341,8 @@ const powerLines = setupPowerLines(scene),
   busStops = setupBusStops(scene),
   fuelStation = setupFuelStation(scene),
   village = setupVillage(scene),
+  // (Reused each frame: the lamps by the road, for their wet streaks.)
+  roadLamps = [],
   // On a real route, what really stands beside it.
   routeLand = setupRouteLand(scene),
   // On the N-08, its checkpoints (see checkpoints.js).
@@ -538,8 +548,10 @@ function applyCameraFov() {
   // from its middle), so the near plane stands well out: the depth buffer's
   // precision goes with it, and at 0.05 m parts a centimetre apart (a lamp
   // on its housing, a fuel station's signs) flickered from 50 m off. In the
-  // seat or on the bonnet the cabin and bonnet are right by the eye.
-  camera.near = cameraView === 'chase' ? 0.2 : 0.02;
+  // seat the nearest of the cabin (the headrest, seen looking back) is
+  // 13 cm from the eye, and on the bonnet the bonnet 15 cm: 8 cm leaves
+  // them whole, four times the precision of the 2 cm it was.
+  camera.near = cameraView === 'chase' ? 0.2 : 0.08;
   camera.updateProjectionMatrix();
 }
 // The rear-view mirror renders only from the driver's seat; the door
@@ -1046,38 +1058,44 @@ function setDriving(value) {
 }
 $('#pause').onclick = () => setDriving(!driving);
 // The route's drive (Dnipro to Zaporizhzhia): timed while driving; arriving
-// shows the time (and the best, kept in the browser), and past the end the
+// shows how it went (the time, and the best, kept in the browser), and past the end the
 // drive starts again from the beginning.
 let routeTime = 0,
-  arrived = false;
+  arrived = false,
+  // The drive so far, for the card at its end: its top speed (m/s), the
+  // fuel burnt (L), the stops for fuel and their cost (₴), and the day's
+  // fines when it began (₴).
+  trip = { top: 0, litres: 0, refuels: 0, cost: 0, finesFrom: 0, from: 0 };
+const tripSummary = route ? setupTripSummary(document.body, route) : null;
 const routeBestKey = `bmw-driver:route-${routeName}`;
-const routeClock = (seconds) => {
-  const h = Math.floor(seconds / 3600),
-    m = Math.floor((seconds % 3600) / 60),
-    sec = Math.floor(seconds % 60);
-  return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(sec).padStart(2, '0')}`;
-};
 function arriveOnRoute(dt) {
-  if (driving && !arrived) routeTime += dt;
+  if (driving && !arrived) {
+    routeTime += dt;
+    trip.top = Math.max(trip.top, sim.speed);
+  }
   if (!arrived && sim.x >= route.length) {
     arrived = true;
+    // Only a drive from the start counts toward the best (begun part-way,
+    // with ?at=, a few seconds stood as the record).
+    const whole = trip.from < 100;
     let best = Infinity;
     try {
       best = Number(localStorage.getItem(routeBestKey)) || Infinity;
-      if (routeTime < best) localStorage.setItem(routeBestKey, String(routeTime));
+      if (whole && routeTime < best) localStorage.setItem(routeBestKey, String(routeTime));
     } catch {
       // Not kept.
     }
-    toasts.show(
-      {
-        label: route.to,
-        shown: `${Math.round(route.length / 1000)} km in ${routeClock(routeTime)}${
-          routeTime < best ? ' · best' : ` · best ${routeClock(best)}`
-        }`,
-        tone: 'fine',
-      },
-      8
-    );
+    // How the drive went, on a card (see trip-summary.js).
+    tripSummary.show({
+      metres: sim.distance,
+      seconds: routeTime,
+      top: trip.top,
+      litres: trip.litres,
+      refuels: trip.refuels,
+      cost: trip.cost,
+      fines: finesToday - trip.finesFrom,
+      best: whole ? best : undefined,
+    });
   }
   if (sim.x > route.length + 800) restart();
 }
@@ -1086,6 +1104,8 @@ function restart(x = 0) {
   if (!sim) return;
   routeTime = 0;
   arrived = false;
+  trip = { top: 0, litres: 0, refuels: 0, cost: 0, finesFrom: finesToday, from: x };
+  tripSummary?.hide();
   sim.reset();
   fuelTank = new FuelTank(startingLitres());
   fuelDistance = 0;
@@ -1772,7 +1792,8 @@ renderer.setAnimationLoop((time) => {
       oldZ = rig.root.position.z;
     // Keys, touch pedals and a gamepad together. Any of them hands control
     // to the driver.
-    const pad = readPad(navigator.getGamepads?.().find(Boolean), padPrevious);
+    gamepad = navigator.getGamepads?.().find(Boolean) ?? null;
+    const pad = readPad(gamepad, padPrevious);
     if (pad) {
       padPrevious = pad.buttons;
       if (pad.camera) setCameraView(nextCameraView(cameraView));
@@ -1979,8 +2000,13 @@ renderer.setAnimationLoop((time) => {
         });
       showDrift();
       // Fuel: burnt as the car goes, filled while it stands at a pump.
+      trip.litres += Math.max(0, sim.distance - fuelDistance) * fuelTank.perMetre;
       fuelTank.burn(sim.distance - fuelDistance);
       const filled = fuelTank.step(dt, atPump(sim.x, sim.z, sim.speed));
+      if (filled) {
+        trip.refuels++;
+        trip.cost += filled.cost;
+      }
       if (filled)
         toasts.show({
           label: 'Fuel',
@@ -2067,6 +2093,11 @@ renderer.setAnimationLoop((time) => {
     camera.position.copy(controls.target).add(offset);
     // Potholes and bumps jolt the body and the camera (see road-jolt.js).
     roadJolt.update(dt, sim.wheels, { enabled: driving, speed: sim.speed });
+    // The gamepad rumbles with the jolts, the hits and the scraping.
+    haptics.step(dt, gamepad, {
+      jolt: roadJolt.fresh,
+      contact: driving ? sim.railContact : null,
+    });
     const shudder = misfire && driving ? misfire.shake(sim.powertrain.rpm) : null;
     rig.body.position.y = 0.55 + sim.heave + roadJolt.heave + (shudder?.heave ?? 0);
     rig.body.rotation.set(
@@ -2310,13 +2341,14 @@ renderer.setAnimationLoop((time) => {
     inside: cameraViews[cameraView].inside ? 1 : 0,
     // The chasing patrol car's siren, by how far off it is.
     siren: sim && traffic.chaser ? Math.abs(traffic.chaser.x - sim.x) : Infinity,
-    // Cars going by close, either way.
-    passing: sim
-      ? passingWhoosh({ x: sim.x, lat: roadLateral(sim.x, sim.z), speed: sim.speed }, [
-          ...traffic.vehicles,
-          ...(trafficView.oncoming?.vehicles ?? []),
-        ])
-      : 0,
+    // Cars going by close, either way, and the pitch of the nearest's
+    // whoosh (higher coming, lower going).
+    ...(() => {
+      if (!sim) return { passing: 0, passingPitch: 1 };
+      const me = { x: sim.x, lat: roadLateral(sim.x, sim.z), speed: sim.speed },
+        near = [...traffic.vehicles, ...(trafficView.oncoming?.vehicles ?? [])];
+      return { passing: passingWhoosh(me, near), passingPitch: passingPitch(me, near) };
+    })(),
   });
   dayBar.setSound(vehicleAudio.audible, $('#sound').checked);
   radio.update(dt, { inside: cameraViews[cameraView].inside ? 1 : 0 });
@@ -2408,7 +2440,9 @@ renderer.setAnimationLoop((time) => {
     // A wet road after dark: the lamps' streaks on it.
     wet: lowBeamsOn && wetWeather() ? rainLevel : 0,
     own: sim && rig ? { x: sim.x, z: sim.z, heading: sim.heading, brake: ownBraking } : null,
+    lamps: lowBeamsOn && wetWeather() ? village.lamps(fuelStation.lamps(roadLamps)) : null,
   });
+  roadLamps.length = 0;
   pageData.traffic = String(traffic.vehicles.length);
   speedCameras.update(sim?.x ?? 0, dt, sunDirection, sunlight);
   powerLines.update(sim?.x ?? 0, sunDirection, sunlight);

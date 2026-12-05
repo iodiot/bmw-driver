@@ -46,3 +46,22 @@ test('a route without land data has none', () => {
   assert.equal(routeLand(null), null);
   assert.deepEqual(landBuildings({}), []);
 });
+
+test('Shelterbelts run along and across the fields, clear of the road and the villages', async () => {
+  const { beltsIn, keptClear, beltLayout } = await import('../public/route-land.js');
+  let along = 0,
+    across = 0;
+  const houses = [{ x: 1200, lat: 180, along: 6, across: 5 }];
+  for (let from = 0; from < 8000; from += 400)
+    for (const belt of beltsIn(from, from + 400, houses)) {
+      const [x0, l0] = belt[0],
+        [x1, l1] = belt.at(-1);
+      if (Math.abs(x1 - x0) > Math.abs(l1 - l0)) along++;
+      else across++;
+      for (const [x, lat] of belt) {
+        assert.equal(keptClear(x, lat, beltLayout.width), false, `belt on the roadside at ${x}`);
+        assert.ok(!(Math.abs(x - 1200) < 46 && Math.abs(lat - 180) < 45), 'not among the houses');
+      }
+    }
+  assert.ok(along > 5 && across > 5, `${along} along the road, ${across} across the fields`);
+});

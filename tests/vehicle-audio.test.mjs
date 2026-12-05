@@ -189,3 +189,16 @@ test('Each recorded effect is a credited mono WAV, and hits pick by strength', a
   assert.equal(effectFor('rail', 0.8), 'rail-hit');
   assert.equal(effectFor('rail', 0.1), 'rail-tap');
 });
+
+test('A car going by whooshes higher as it comes and lower as it goes', async () => {
+  const { passingPitch } = await import('../public/vehicle-audio.js');
+  const me = { x: 0, lat: 0, speed: 30 };
+  // Oncoming, ahead and closing fast: higher; past and going: lower.
+  assert.ok(passingPitch(me, [{ x: 20, lat: -6, speed: 30, oncoming: true }]) > 1.1);
+  assert.ok(passingPitch(me, [{ x: -20, lat: -6, speed: 30, oncoming: true }]) < 0.92);
+  // Overtaking us from behind: higher; one we pass, behind us: lower.
+  assert.ok(passingPitch(me, [{ x: -15, lat: 3.6, speed: 45 }]) > 1);
+  assert.ok(passingPitch(me, [{ x: -15, lat: 3.6, speed: 20 }]) < 1);
+  // None near: as it is.
+  assert.equal(passingPitch(me, [{ x: 200, lat: 0, speed: 30 }]), 1);
+});

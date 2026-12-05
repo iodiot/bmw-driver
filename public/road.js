@@ -184,9 +184,14 @@ export function setupRoad(scene, { lite = false } = {}) {
       };
       const material = ground.material,
         arm = asphaltTexture('asphalt-arm.jpg', false);
-      material.map = asphaltTexture('asphalt.jpg', true);
+      // (On a phone, copies at half the size: a quarter of the memory, on a
+      // screen too small to tell.)
+      material.map = asphaltTexture(lite ? 'asphalt-1k.jpg' : 'asphalt.jpg', true);
       material.bumpMap = null;
-      material.normalMap = asphaltTexture('asphalt-normal.jpg', false);
+      material.normalMap = asphaltTexture(
+        lite ? 'asphalt-normal-1k.jpg' : 'asphalt-normal.jpg',
+        false
+      );
       // Full anisotropy for the colour, where it shows; less for the
       // relief, roughness and the parallax's height, which far off fade.
       material.normalMap.anisotropy = arm.anisotropy = 4;

@@ -369,6 +369,13 @@ function car({ length: L, width: W }, profile) {
   parts.metal.push(onFace(0.03, 0.014, W * 0.35, lampY.head + 0.035, 0, -0.008));
   parts.trim.push(onFace(0.06, 0.1, W * 0.62, 0.4, 0, -0.02));
   parts.trim.push(box(0.12, 0.12, W * 0.86, -nose + 0.06, 0.38, 0));
+  // A pickup's bed: a black cover over it, between the cab and the
+  // tailgate, a little in from the sides. (On the body's top, which its
+  // rounded edge stands 0.6 × 0.16 m above the outline.)
+  if (profile.bed) {
+    const [from, to] = profile.bed;
+    parts.trim.push(box(to - from, 0.03, W * 0.72, (from + to) / 2, belt + 0.105, 0));
+  }
   // Roof rails on an SUV.
   if (profile.rails)
     for (const side of [-1, 1])
@@ -552,6 +559,121 @@ const profiles = {
     r: 0.36,
     lampY: { tail: 0.9, head: 0.8 },
     rails: true,
+  },
+  // An estate: the saloon's front, the roof carried on to an upright
+  // tailgate, rails on top.
+  wagon: {
+    body: {
+      points: [
+        [-2.4, 0.3],
+        [2.35, 0.3],
+        [2.42, 0.55],
+        [2.32, 0.76],
+        [1.25, 0.93],
+        [-2.28, 0.98],
+        [-2.43, 0.68],
+      ],
+      radii: [0.1, 0.1, 0.15, 0.25, 0.1, 0.12, 0.12],
+    },
+    glass: {
+      points: [
+        [-2.31, 0.9],
+        [1.24, 0.9],
+        [0.35, 1.4],
+        [-2.14, 1.38],
+      ],
+      radii: [0.02, 0.05, 0.15, 0.15],
+    },
+    roof: {
+      points: [
+        [-2.13, 1.34],
+        [0.38, 1.36],
+        [0.3, 1.45],
+        [-2.07, 1.45],
+      ],
+      radii: 0.05,
+    },
+    wheelbase: 2.85,
+    frontOverhang: 0.92,
+    r: 0.32,
+    lampY: { tail: 0.78, head: 0.67 },
+    rails: true,
+  },
+  // A people carrier: tall, one box, a long windscreen raked well forward.
+  minivan: {
+    body: {
+      points: [
+        [-2.3, 0.36],
+        [2.3, 0.36],
+        [2.36, 0.6],
+        [2.2, 0.86],
+        [1.55, 1.0],
+        [-2.16, 1.04],
+        [-2.34, 0.76],
+      ],
+      radii: [0.12, 0.12, 0.15, 0.3, 0.1, 0.12, 0.14],
+    },
+    glass: {
+      points: [
+        [-2.2, 0.96],
+        [1.6, 0.96],
+        [0.55, 1.62],
+        [-2.04, 1.62],
+      ],
+      radii: [0.03, 0.06, 0.18, 0.14],
+    },
+    roof: {
+      points: [
+        [-2.03, 1.58],
+        [0.58, 1.58],
+        [0.5, 1.71],
+        [-1.97, 1.71],
+      ],
+      radii: 0.06,
+    },
+    wheelbase: 2.82,
+    frontOverhang: 0.9,
+    r: 0.33,
+    lampY: { tail: 0.92, head: 0.8 },
+  },
+  // A double-cab pickup, its bed under a flat cover level with the sills.
+  pickup: {
+    body: {
+      points: [
+        [-2.65, 0.45],
+        [2.6, 0.45],
+        [2.66, 0.72],
+        [2.52, 1.0],
+        [1.5, 1.14],
+        [-2.6, 1.18],
+        [-2.68, 0.86],
+      ],
+      radii: [0.12, 0.12, 0.15, 0.28, 0.1, 0.08, 0.12],
+    },
+    glass: {
+      points: [
+        [-0.55, 1.08],
+        [1.52, 1.08],
+        [0.62, 1.68],
+        [-0.46, 1.68],
+      ],
+      radii: [0.03, 0.05, 0.15, 0.08],
+    },
+    roof: {
+      points: [
+        [-0.46, 1.64],
+        [0.65, 1.64],
+        [0.58, 1.78],
+        [-0.41, 1.78],
+      ],
+      radii: 0.05,
+    },
+    wheelbase: 3.08,
+    frontOverhang: 0.92,
+    r: 0.38,
+    lampY: { tail: 0.95, head: 0.92 },
+    // The bed's covered length (from the tailgate to the cab, m along).
+    bed: [-2.5, -0.62],
   },
 };
 // A panel van: a short bonnet and a raked windscreen, the cab's side
@@ -926,6 +1048,9 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
     hatch: (spec) => car(spec, profiles.hatch),
     sedan: (spec) => car(spec, profiles.sedan),
     suv: (spec) => car(spec, profiles.suv),
+    wagon: (spec) => car(spec, profiles.wagon),
+    minivan: (spec) => car(spec, profiles.minivan),
+    pickup: (spec) => car(spec, profiles.pickup),
     van,
     lorry,
     police,
@@ -1223,13 +1348,15 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
         (along, across) =>
           Math.exp(-((across / 0.42) ** 2) * 3) * (0.25 + 0.75 * Math.exp(-along * 2.4))
       ),
-    capacity * 4 + 2
+    // (The traffic's lamps, the car's own two, and some by the road.)
+    capacity * 4 + 2 + 32
   );
   streaks.setColorAt(0, new THREE.Color(1, 1, 1));
   const up = new THREE.Vector3(0, 1, 0);
   const streakColour = new THREE.Color(),
     headStreak = new THREE.Color(1, 0.9, 0.75),
-    tailStreak = new THREE.Color(1, 0.1, 0.06);
+    tailStreak = new THREE.Color(1, 0.1, 0.06),
+    lampStreak = new THREE.Color(1, 0.8, 0.52);
   let streakCount = 0;
   // A streak from the lamp at (lx, lz) toward `eye`, `strength` 0–1.
   const addStreak = (eye, lx, lz, strength, tint) => {
@@ -1303,6 +1430,9 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
       // the car's own tail lamps {x, z, heading, brake}, lit.
       wet = 0,
       own = null,
+      // Lit lamps standing by the road (a fuel station's canopy, a
+      // village's street lamps): world x and z by turns.
+      lamps = null,
     } = {}) {
       streakCount = 0;
       // Flatten onto the road (y = 0.02) along the sun's direction, the sun
@@ -1523,6 +1653,11 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
             tailStreak
           );
       }
+      // And the lamps by the road, warm.
+      if (lamps && eye && wet > 0.02)
+        for (let i = 0; i + 1 < lamps.length; i += 2)
+          if (Math.hypot(lamps[i] - eye.x, lamps[i + 1] - eye.z) < 260)
+            addStreak(eye, lamps[i], lamps[i + 1], wet * 0.55, lampStreak);
       streaks.count = streakCount;
       streaks.visible = streakCount > 0;
       streaks.instanceMatrix.needsUpdate = true;

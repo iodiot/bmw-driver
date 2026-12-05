@@ -63,6 +63,32 @@ export const vehicleTypes = Object.freeze({
     weight: 3,
     lorry: false,
   },
+  // An estate, a people carrier and a double-cab pickup with its bed
+  // covered, as common on Ukrainian roads as the rest.
+  wagon: {
+    length: 4.85,
+    width: 1.84,
+    speed: [29, 37],
+    lanes: fit([0, 1, 2]),
+    weight: 2,
+    lorry: false,
+  },
+  minivan: {
+    length: 4.7,
+    width: 1.86,
+    speed: [27, 33],
+    lanes: fit([1, 2]),
+    weight: 1,
+    lorry: false,
+  },
+  pickup: {
+    length: 5.3,
+    width: 1.86,
+    speed: [27, 34],
+    lanes: fit([0, 1, 2]),
+    weight: 1,
+    lorry: false,
+  },
   van: { length: 5.93, width: 2.0, speed: [25, 30], lanes: fit([1, 2]), weight: 2, lorry: false },
   lorry: {
     length: 16.5,
@@ -88,6 +114,9 @@ export const vehicleHeights = Object.freeze({
   hatch: 1.48,
   sedan: 1.47,
   suv: 1.72,
+  wagon: 1.5,
+  minivan: 1.71,
+  pickup: 1.79,
   van: 2.45,
   lorry: 3.95,
   police: 1.62,
@@ -134,6 +163,8 @@ const drivers = {
   lorry: { a: 0.55, b: 2, T: 1.8, s0: 3.5 },
   // A patrol car on a chase: hard on the throttle, close behind.
   police: { a: 3.5, b: 4.5, T: 0.6, s0: 2 },
+  // A car in a hurry: brisk off the bumps, close behind whoever is ahead.
+  hurry: { a: 2.8, b: 3.4, T: 0.8, s0: 2 },
 };
 export const trafficLayout = Object.freeze({
   count: 16,
@@ -151,6 +182,13 @@ export const trafficLayout = Object.freeze({
   gaveWay: 12,
   // The share of cars in the left lane that sit there (see place).
   campers: 0.45,
+  // And the share of cars in a hurry, at 165–200 km/h (m/s), that come up
+  // from behind and go past even the car on its brisk autopilot.
+  speeders: 0.05,
+  speederPace: [46, 56],
+  // The chance that a vehicle made to keep the traffic topped up is one
+  // in a hurry coming from behind.
+  hurryBehind: 0.15,
   changeTime: { car: 3.4, lorry: 5.5 },
   tunnelSpeed: 100 / 3.6,
 });
@@ -164,6 +202,9 @@ const paints = [
   ['#2f4a39', 1],
   ['#c9b99a', 1],
   ['#3b5f8c', 1],
+  ['#5a3d2b', 1],
+  ['#8fa9c2', 1],
+  ['#6e1f2b', 1],
 ];
 const vanPaints = [
   ['#eeeeee', 6],
@@ -251,7 +292,8 @@ export class Traffic {
       at
     ))
       this.keepParked(`fuel ${o}`, true, stationParking(o + at), ({ pick: choice }) => {
-        const type = ['hatch', 'sedan', 'suv', 'sedan', 'van'][Math.floor(choice * 5)];
+        const kinds = ['hatch', 'sedan', 'suv', 'sedan', 'wagon', 'minivan', 'pickup', 'van'];
+        const type = kinds[Math.floor(choice * kinds.length)];
         return {
           type,
           colour: pick(type === 'van' ? vanPaints : paints, () => (choice * 997) % 1),
@@ -408,15 +450,19 @@ export class Traffic {
   }
 
   // A new vehicle at x in a lane with room, or none.
-  place(at, player, anyType = false) {
+  // `hurry`: a car in a hurry if this one can be (see speeders), in the
+  // left lane.
+  place(at, player, anyType = false, { hurry = false } = {}) {
     const type = pick(
       Object.entries(vehicleTypes).map(([name, t]) => [name, t.weight]),
       this.random
     );
     const spec = vehicleTypes[type];
+    const canHurry = !spec.lorry && !['van', 'minivan'].includes(type);
     const lane = spec.lanes[Math.floor(this.random() * spec.lanes.length)];
-    // Lorries keep to the right lane, mostly.
-    const index = spec.lorry && this.random() < 0.8 ? lanes.length - 1 : lane;
+    // Lorries keep to the right lane, mostly; one in a hurry to the left.
+    const index =
+      hurry && canHurry ? 0 : spec.lorry && this.random() < 0.8 ? lanes.length - 1 : lane;
     const lat = lanes[index];
     const others = [...this.vehicles, player];
     const clear = others.every(
@@ -430,8 +476,15 @@ export class Traffic {
     let desired = low + (high - low) * this.random();
     // Some cars sit in the left lane below the pace of it, until someone
     // flashes them over.
-    const camper = index === 0 && this.random() < trafficLayout.campers;
+    const camper = !hurry && index === 0 && this.random() < trafficLayout.campers;
     if (camper) desired = Math.min(desired, 24 + 5 * this.random());
+    // In a hurry: only cars (not the vans, the people carriers or lorries),
+    // and never one camping in the left lane.
+    const speeder = canHurry && !camper && (hurry || this.random() < trafficLayout.speeders);
+    if (speeder) {
+      const [a, b] = trafficLayout.speederPace;
+      desired = a + (b - a) * this.random();
+    }
     const vehicle = {
       id: this.serial++,
       type,
@@ -455,6 +508,7 @@ export class Traffic {
       sinceChange: 10,
       hurried: 0,
       camper,
+      speeder,
       colour: spec.lorry
         ? pick(cabPaints, this.random)
         : pick(type === 'van' ? vanPaints : paints, this.random),
@@ -552,6 +606,21 @@ export class Traffic {
       }
       if (v.police) this.pursue(v, dt, player);
       else this.makeWay(v, chaser, users);
+      // One in a hurry held up by a slower car flashes it over, as the car
+      // can (left on its tail, it never got past anyone to reach the car).
+      if (v.flashIn > 0) v.flashIn -= dt;
+      if (
+        v.speeder &&
+        !v.change &&
+        !(v.flashIn > 0) &&
+        leader &&
+        !leader.who?.isPlayer &&
+        leader.gap < 60 &&
+        leader.speed < v.desired - 3
+      ) {
+        this.askToYield(v.x, v.lat, 60, trafficLayout.yieldLead - trafficLayout.signalLead);
+        v.flashIn = 2.5;
+      }
       const desired = this.limitAt(v);
       // Hills: a laden lorry slows on a climb and runs on downhill; cars
       // mostly make up for them.
@@ -561,7 +630,7 @@ export class Traffic {
           desired,
           leader,
           v.lorry,
-          v.police?.lights ? drivers.police : null
+          v.police?.lights ? drivers.police : v.speeder ? drivers.hurry : null
         ) -
         9.81 * roadGrade(v.x) * (v.lorry ? 0.75 : 0.2);
       // Hit by the car: thrown off line, it brakes to a stop with its
@@ -699,17 +768,23 @@ export class Traffic {
     for (let i = this.vehicles.length - 1; i >= 0; i--) {
       const v = this.vehicles[i];
       if (v.x > px - trafficLayout.behind && v.x < px + trafficLayout.ahead) continue;
-      // A patrol car still chasing stays till it gives up.
+      // A patrol car still chasing stays till it gives up; one in a hurry
+      // coming up from behind, a while longer (held back in the tunnel or
+      // over the bumps, it was gone before it caught up).
       if (v.police?.lights && v.x < px) continue;
+      if (v.speeder && v.x < px && v.x > px - 2 * trafficLayout.behind) continue;
       this.vehicles.splice(i, 1);
     }
     let tries = 0;
     while (this.vehicles.filter((v) => !v.parked).length < this.count && tries++ < 20) {
-      // Mostly ahead; behind when the car is slower than the traffic.
-      const fromBehind = this.random() < (player.speed < 22 ? 0.5 : 0.15);
+      // Mostly ahead; behind when the car is slower than the traffic, and
+      // now and then one in a hurry, coming up from behind to go past (made
+      // ahead, it only drew away out of sight).
+      const hurry = player.speed > 25 && this.random() < trafficLayout.hurryBehind;
+      const fromBehind = hurry || this.random() < (player.speed < 22 ? 0.5 : 0.15);
       const [a, b] = fromBehind ? trafficLayout.spawnBehind : trafficLayout.spawnAhead;
       const at = px + (fromBehind ? -1 : 1) * (a + (b - a) * this.random());
-      const v = this.place(at, { ...player, length: 4.9, width: 1.9 });
+      const v = this.place(at, { ...player, length: 4.9, width: 1.9 }, false, { hurry });
       // Ones arriving from behind come at their own pace, a little faster.
       if (v && fromBehind) v.speed = v.desired;
     }
