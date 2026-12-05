@@ -94,6 +94,7 @@ export function setupShowroom(container, traffic) {
         type === 'police' ? '#f3f4f5' : showroomSettings.paints[i % showroomSettings.paints.length],
       trailer: spec.lorry ? '#f1f1ef' : null,
       parked: null,
+      fresh: true,
     };
   });
   let selected = 0,
@@ -123,6 +124,7 @@ export function setupShowroom(container, traffic) {
     Object.assign(old, { lit: undefined, brake: undefined, signal: 0, crash: null });
     if (old.police) old.police.lights = false;
     selected = (i + vehicles.length) % vehicles.length;
+    vehicles[selected].fresh = true;
     clock = 0;
     hold = null;
   };
@@ -175,6 +177,12 @@ export function setupShowroom(container, traffic) {
       const round = lampSteps(v.type);
       const index = hold ?? Math.floor(clock / showroomSettings.stepTime) % round.length;
       const step = round[index];
+      // (Its sideways speed too, smoothed: the traffic turns a vehicle's
+      // body by it, or it would slide across a lane change square on.)
+      // (Not on its first frame: where it was is from before.)
+      if (v.fresh || !(dt > 0)) v.latSpeed = 0;
+      else v.latSpeed += ((car.lat - v.lat) / dt - v.latSpeed) * (1 - Math.exp(-dt / 0.15));
+      v.fresh = false;
       v.x = car.x;
       v.lat = car.lat;
       v.speed = car.speed;
