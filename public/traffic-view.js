@@ -1021,7 +1021,10 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
   materials.plate.customProgramCacheKey = () => 'traffic-plates';
   // The wheels turn as the vehicle rolls: each piece marked with its hub is
   // turned about the axle by the distance rolled over the wheel's radius
-  // (the hub's height).
+  // (the hub's height). The front ones steer too: turned about the upright
+  // through the wheel's middle (`wheelHub` z, out to its side; w 2 for a
+  // steering wheel, 1 for the rest, 0 for no wheel), `wheelMotion` the
+  // distance rolled and the steering angle.
   for (const kind of Object.keys(wheelKinds)) {
     const material = materials[kind];
     material.onBeforeCompile = (shader) => {
@@ -1029,20 +1032,24 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
         .replace(
           '#include <common>',
           `#include <common>
-          attribute vec3 wheelHub;
-          attribute float wheelRoll;`
+          attribute vec4 wheelHub;
+          attribute vec2 wheelMotion;`
         )
         .replace(
           '#include <beginnormal_vertex>',
           `#include <beginnormal_vertex>
-          float wheelAngle = wheelHub.z > .5 ? -wheelRoll / max(wheelHub.y, .05) : 0.;
+          float wheelAngle = wheelHub.w > .5 ? -wheelMotion.x / max(wheelHub.y, .05) : 0.;
           mat2 wheelTurn = mat2(cos(wheelAngle), sin(wheelAngle), -sin(wheelAngle), cos(wheelAngle));
-          objectNormal.xy = wheelTurn * objectNormal.xy;`
+          float wheelSteer = wheelHub.w > 1.5 ? wheelMotion.y : 0.;
+          mat2 wheelSteerTurn = mat2(cos(wheelSteer), -sin(wheelSteer), sin(wheelSteer), cos(wheelSteer));
+          objectNormal.xy = wheelTurn * objectNormal.xy;
+          objectNormal.xz = wheelSteerTurn * objectNormal.xz;`
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-          if (wheelHub.z > .5) transformed.xy = wheelHub.xy + wheelTurn * (transformed.xy - wheelHub.xy);`
+          if (wheelHub.w > .5) transformed.xy = wheelHub.xy + wheelTurn * (transformed.xy - wheelHub.xy);
+          if (wheelHub.w > 1.5) transformed.xz = wheelHub.xz + wheelSteerTurn * (transformed.xz - wheelHub.xz);`
         );
     };
     material.customProgramCacheKey = () => `traffic-wheels-${kind}`;
@@ -1097,21 +1104,43 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
   const shadowMeshes = [];
   // Per type: one instanced mesh per material, with its part kind (a
   // livery's parts, 'livery #rrggbb', are painted that colour).
+  // Each type's wheelbase (m), for the steering angle.
+  const wheelbases = {};
   // `flatKinds`: the parts that cast its sun shadow.
-  const meshesOf = (type, parts, flatKinds = ['paint', 'trailer', 'glass', 'trim']) =>
-    Object.entries(parts)
+  const meshesOf = (type, parts, flatKinds = ['paint', 'trailer', 'glass', 'trim']) => {
+    // The steering axle: the front one; its wheels turn about uprights
+    // this far out each side (the middle of what is on them).
+    const hubbed = Object.keys(wheelKinds).flatMap((kind) =>
+      (parts[kind] ?? []).filter((g) => g.userData.hub)
+    );
+    const xs = hubbed.map((g) => g.userData.hub[0]);
+    const front = Math.max(...xs, 0),
+      rear = Math.min(...xs, 0);
+    wheelbases[type] = Math.max(1.5, front - rear);
+    let out = 0,
+      n = 0;
+    for (const g of hubbed)
+      if (Math.abs(g.userData.hub[0] - front) < 0.15) {
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++, n++) out += Math.abs(p.getZ(i));
+      }
+    const pivot = n ? out / n : 0;
+    return Object.entries(parts)
       .filter(([, list]) => list.length)
       .map(([kind, list]) => {
         const rolling = kind in wheelKinds;
         const pieces = list.map((g) => {
           const piece = g.index ? g.toNonIndexed() : g;
-          // Each vertex's hub (x, height, 1), or nothing (0, 0, 0).
+          // Each vertex's hub (x, height, its side's upright, 2 steering
+          // or 1 not), or nothing (0, 0, 0, 0).
           if (rolling) {
             const [hx, hy] = g.userData.hub ?? [0, 0];
-            const flag = g.userData.hub ? 1 : 0;
-            const hub = new Float32Array(piece.attributes.position.count * 3);
-            for (let i = 0; i < hub.length; i += 3) hub.set([hx, hy, flag], i);
-            piece.setAttribute('wheelHub', new THREE.BufferAttribute(hub, 3));
+            const flag = g.userData.hub ? (Math.abs(hx - front) < 0.15 ? 2 : 1) : 0;
+            const p = piece.attributes.position;
+            const hub = new Float32Array(p.count * 4);
+            for (let i = 0; i < p.count; i++)
+              hub.set([hx, hy, p.getZ(i) < 0 ? -pivot : pivot, flag], i * 4);
+            piece.setAttribute('wheelHub', new THREE.BufferAttribute(hub, 4));
           }
           return piece;
         });
@@ -1124,11 +1153,12 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
           : kind.startsWith('livery')
             ? materials.paint
             : materials[kind];
-        // How far each vehicle has rolled (m), turning its wheels.
+        // How far each vehicle has rolled (m), turning its wheels, and its
+        // steering angle.
         if (rolling)
           geometry.setAttribute(
-            'wheelRoll',
-            new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(
+            'wheelMotion',
+            new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2).setUsage(
               THREE.DynamicDrawUsage
             )
           );
@@ -1161,6 +1191,7 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
         }
         return { kind, mesh, flat };
       });
+  };
   const meshes = {};
   for (const [type, spec] of Object.entries(vehicleTypes))
     meshes[type] = meshesOf(type, builders[type](spec));
@@ -1505,6 +1536,19 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
           -Math.atan(roadCenterSlope(v.x)) -
           Math.atan2(v.latSpeed, Math.max(v.speed, 1)) +
           (v.yaw ?? 0);
+        // Its front wheels steered as it turns (round a bend, into a lane
+        // change): the angle that turns it as fast on its wheelbase, eased.
+        if (dt > 0 && v.lastHeading !== undefined) {
+          const turning =
+            Math.atan2(Math.sin(heading - v.lastHeading), Math.cos(heading - v.lastHeading)) / dt;
+          const wanted = THREE.MathUtils.clamp(
+            Math.atan((wheelbases[v.type] * turning) / Math.max(v.speed, 3)),
+            -0.55,
+            0.55
+          );
+          v.steer = (v.steer ?? 0) + (wanted - (v.steer ?? 0)) * (1 - Math.exp(-dt / 0.12));
+        }
+        v.lastHeading = heading;
         // Bumps and potholes rock it (the far ones are not worth the work).
         const ride =
           Math.abs(v.x - x) < rideRange
@@ -1536,8 +1580,8 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
         for (const { kind, mesh, flat } of meshes[v.type]) {
           mesh.setMatrixAt(index, matrix);
           if (kind in wheelKinds) {
-            mesh.geometry.attributes.wheelRoll.setX(index, v.rolled);
-            mesh.geometry.attributes.wheelRoll.needsUpdate = true;
+            mesh.geometry.attributes.wheelMotion.setXY(index, v.rolled, v.steer ?? 0);
+            mesh.geometry.attributes.wheelMotion.needsUpdate = true;
           }
           if (kind === 'plate') {
             mesh.geometry.attributes.plateIndex.setX(index, v.id % (plateGrid * plateGrid));
