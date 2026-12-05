@@ -12,8 +12,6 @@ import { vehicleTypes } from './traffic.js';
 // In order: the real cars, the patrol car, the made-up ones.
 export const showroomCars = Object.freeze(
   [
-    ['logan', 'Renault Logan 2004'],
-    ['octavia', 'Škoda Octavia II'],
     ['camry', 'Toyota Camry XV40'],
     ['passat', 'Volkswagen Passat B5'],
     ['sprinter', 'Mercedes-Benz Sprinter 2006'],

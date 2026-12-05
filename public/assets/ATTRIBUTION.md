@@ -86,8 +86,6 @@ https://creativecommons.org/licenses/by/4.0/
 
 - `camry.glb`: "Toyota Camry 40" by tnikita (https://sketchfab.com/tnikita),
   https://sketchfab.com/models/560c174d073f4a10bb153ded41ada8c9
-- `logan.glb`: "Renault Logan 2004" by Denis Petrushin (https://sketchfab.com/goooddenis),
-  https://sketchfab.com/models/e4f9463f6e004b90bb977d12f6375b9c
 - `passat.glb`: "Volkswagen Passat" by I3D (https://sketchfab.com/I3D99),
   https://sketchfab.com/models/480c0793f02b43d78b0d0c4a0eb6acb6
 - `sprinter.glb`: "Mercedes Benz Sprinter 2006" by Max (https://sketchfab.com/Max-7215),
@@ -98,13 +96,11 @@ https://creativecommons.org/licenses/by/4.0/
 
 Adaptation: the files are stripped of their textures, texture coordinates and
 tangents, and their positions, normals and indices stored in fewer bits
-(`tools/strip-glb.mjs`); the Logan's tail lamps are split into lens, indicator
-and reflector by the colours of its texture first. In the game each is turned, scaled to the real
+(`tools/strip-glb.mjs`). In the game each is turned, scaled to the real
 car's length and sorted by material into body, glass, trim, chrome and lamps,
 recoloured per car; its wheels are cut out to turn, its tyres may be simplified,
 stray parts and lamp covers are left out, and Ukrainian number plates are added.
-The Octavia is also drawn in plain paint, without the police livery, and with a
-light bar added on the police car's roof.
+The police Octavia gets a light bar added on its roof.
 
 # Phone copies
 

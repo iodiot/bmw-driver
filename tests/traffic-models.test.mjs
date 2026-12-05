@@ -74,8 +74,4 @@ test('the patrol car: its livery and light bar, blue on the left', async () => {
   assert.ok(blue?.length && red?.length, 'a light bar');
   assert.ok(extent(blue, 2)[1] < 0 && extent(red, 2)[0] > 0, 'blue on the left (−z)');
   assert.ok(Math.abs(extent(blue, 1)[0] - height) < 0.15, 'on the roof');
-  // The plain Octavia has neither.
-  const plain = await load('octavia');
-  assert.ok(!Object.keys(plain.parts).some((kind) => kind.startsWith('livery ')));
-  assert.equal(plain.parts.beaconBlue, undefined);
 });

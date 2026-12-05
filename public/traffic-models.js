@@ -24,46 +24,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // (m) under which glass is the lamps' covers; `tyreCell`, how coarse (m)
 // to make tyres modelled finer than the traffic needs.
 export const trafficModels = Object.freeze({
-  // The same Octavia as the police's (below), in plain paint.
-  octavia: {
-    file: 'police.glb',
-    forward: '+z',
-    length: 4.57,
-    keep: [
-      [-1.3, 0.45, -7.6],
-      [2.25, 3.45, 2.5],
-    ],
-    paint: [
-      'Color_003.004',
-      'Camry_Matte__FFFFFFFF__spec_.002',
-      'Cube.012__0',
-      'Material.009',
-      'Material.010',
-      'Material.018',
-      'Material.019',
-      'Material.020',
-      'Material.021',
-      'Material.022',
-      'Material.023',
-    ],
-    hide: [
-      'Material.017',
-      'Color_003.003',
-      'Material.024',
-      'Material.025',
-      'Material.026',
-      'Material.027',
-      'Material.028',
-    ],
-    glass: ['glass.001'],
-    metal: ['silver0.001'],
-    tyre: ['gum3.001'],
-    tyreCell: 0.025,
-    tail: ['r_glass.001', 'red_l.001'],
-    parts: { head: ['Object_40_material'] },
-    stretch: [1, 1.05, 1.12],
-    plates: [0.79, 0.48],
-  },
   camry: {
     file: 'camry.glb',
     forward: '+z',
@@ -75,30 +35,6 @@ export const trafficModels = Object.freeze({
     tail: ['CAMRY_luz2'],
     headMaterials: ['CAMRY_luz'],
     plates: [0.82, 0.42],
-  },
-  // (One picture coloured all of it: its parts are told apart by name.)
-  logan: {
-    file: 'logan.glb',
-    forward: '+z',
-    length: 4.25,
-    glass: ['glass'],
-    // Its tail lamps, split by their picture's colours (tools/strip-glb.mjs
-    // --split Fonar): the red lens lit, the amber indicator blinking, the
-    // ribbed reflector below a darker red, unlit.
-    tail: ['Kuzov1:red'],
-    indicator: ['Kuzov1:amber'],
-    livery: { '#4a0d0a': ['Kuzov1:other'] },
-    parts: {
-      paint: ['Kuzov', 'Kapot', 'Bagajnik', 'Dver', 'Bamper'],
-      tyre: ['Rezina'],
-      metal: ['Disk', 'Lable'],
-      head: ['Fara_lamp', 'Fara_2'],
-      indicator: ['Povorotnik'],
-      hide: ['Antana'],
-    },
-    plates: [0.51, 0.42],
-    // (Its suspension lies inside the wheels: only tyres and rims turn.)
-    rolls: ['tyre', 'metal'],
   },
   passat: {
     file: 'passat.glb',
