@@ -4,33 +4,23 @@
 // (KHR_mesh_quantization, read by three.js as it is): positions as 16-bit
 // integers within each mesh's bounds (a node above it scales them back),
 // normals as 8-bit, indices as 16-bit where they fit.
-//   node tools/strip-glb.mjs in.glb out.glb
+//   node tools/strip-glb.mjs in.glb out.glb [--split Fonar,Fara]
+// --split: the parts (by the start of their names) whose picture told
+// their pieces apart, a lamp's red lens from its amber indicator, white
+// reversing lamp and dark housing: each split by the colour under it into
+// materials of their own, named after the old with the colour after a colon
+// (red, amber, white, grey, dark, other).
 import { readFileSync, writeFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 
 const [input, output] = process.argv.slice(2);
+const splitAt = process.argv.indexOf('--split');
+const splitParts = splitAt > 0 ? process.argv[splitAt + 1].split(',') : [];
 const file = readFileSync(input);
 const jsonLength = file.readUInt32LE(12);
 const json = JSON.parse(file.subarray(20, 20 + jsonLength).toString('utf8'));
 const binStart = 20 + jsonLength + 8;
 const bin = file.subarray(binStart, binStart + file.readUInt32LE(20 + jsonLength));
-
-// No pictures: materials keep their colours and factors only.
-delete json.images;
-delete json.textures;
-delete json.samplers;
-for (const m of json.materials ?? []) {
-  const pbr = m.pbrMetallicRoughness ?? {};
-  delete pbr.baseColorTexture;
-  delete pbr.metallicRoughnessTexture;
-  delete m.normalTexture;
-  delete m.occlusionTexture;
-  delete m.emissiveTexture;
-  delete m.extensions;
-}
-delete json.extensionsUsed;
-delete json.extensionsRequired;
-delete json.animations;
-delete json.skins;
 
 // An accessor's values, as numbers (normalized integers as they read).
 const sizes = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
@@ -56,6 +46,153 @@ function read(accessor) {
   }
   return out;
 }
+
+// A PNG's pixels (8-bit RGB or RGBA, not interlaced).
+function decodePNG(png) {
+  let at = 8,
+    width = 0,
+    height = 0,
+    type = 0;
+  const data = [];
+  while (at < png.length) {
+    const length = png.readUInt32BE(at),
+      name = png.toString('latin1', at + 4, at + 8);
+    const body = png.subarray(at + 8, at + 8 + length);
+    if (name === 'IHDR') {
+      width = body.readUInt32BE(0);
+      height = body.readUInt32BE(4);
+      if (body[8] !== 8 || body[12] !== 0) throw new Error('Only 8-bit, non-interlaced PNGs');
+      type = body[9];
+    } else if (name === 'IDAT') data.push(body);
+    at += 12 + length;
+  }
+  const channels = { 2: 3, 6: 4 }[type];
+  if (!channels) throw new Error(`PNG colour type ${type} not read`);
+  const raw = inflateSync(Buffer.concat(data));
+  const row = width * channels;
+  const out = new Uint8Array(row * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (row + 1)];
+    for (let x = 0; x < row; x++) {
+      const v = raw[y * (row + 1) + 1 + x];
+      const a = x >= channels ? out[y * row + x - channels] : 0;
+      const b = y ? out[(y - 1) * row + x] : 0;
+      const c = x >= channels && y ? out[(y - 1) * row + x - channels] : 0;
+      let p = 0;
+      if (filter === 1) p = a;
+      else if (filter === 2) p = b;
+      else if (filter === 3) p = (a + b) >> 1;
+      else if (filter === 4) {
+        const e = a + b - c,
+          da = Math.abs(e - a),
+          db = Math.abs(e - b),
+          dc = Math.abs(e - c);
+        p = da <= db && da <= dc ? a : db <= dc ? b : c;
+      }
+      out[y * row + x] = (v + p) & 255;
+    }
+  }
+  return { width, height, channels, data: out };
+}
+// What a colour (sRGB, 0–255) is on a lamp.
+function colourClass([r, g, b]) {
+  const lo = Math.min(r, g, b),
+    hi = Math.max(r, g, b);
+  if (r > 130 && g < 0.55 * r && b < 0.55 * r) return 'red';
+  if (r > 160 && g > 0.45 * r && g < 0.85 * r && b < 0.45 * r) return 'amber';
+  if (lo > 165) return 'white';
+  if (hi - lo < 40) return hi < 95 ? 'dark' : 'grey';
+  return 'other';
+}
+const pictures = new Map();
+const picture = (index) => {
+  if (!pictures.has(index)) {
+    const image = json.images[json.textures[index].source];
+    const view = json.bufferViews[image.bufferView];
+    const start = view.byteOffset ?? 0;
+    pictures.set(index, decodePNG(bin.subarray(start, start + view.byteLength)));
+  }
+  return pictures.get(index);
+};
+const sample = ({ width, height, channels, data }, u, v) => {
+  const x = Math.min(width - 1, Math.floor((((u % 1) + 1) % 1) * width)),
+    y = Math.min(height - 1, Math.floor((((v % 1) + 1) % 1) * height));
+  const i = (y * width + x) * channels;
+  return [data[i], data[i + 1], data[i + 2]];
+};
+for (const node of json.nodes ?? []) {
+  if (node.mesh === undefined || !splitParts.some((part) => node.name?.startsWith(part))) continue;
+  const mesh = json.meshes[node.mesh];
+  mesh.primitives = mesh.primitives.flatMap((p) => {
+    const material = json.materials[p.material];
+    const texture = material?.pbrMetallicRoughness?.baseColorTexture;
+    if (!texture || p.attributes.TEXCOORD_0 === undefined) return [p];
+    const image = picture(texture.index);
+    const uv = read(json.accessors[p.attributes.TEXCOORD_0]);
+    const index =
+      p.indices !== undefined
+        ? read(json.accessors[p.indices])
+        : Float64Array.from({ length: json.accessors[p.attributes.POSITION].count }, (_, i) => i);
+    const classes = new Map();
+    for (let t = 0; t < index.length; t += 3) {
+      const [a, b, c] = [index[t], index[t + 1], index[t + 2]];
+      const corners = [a, b, c].map((v) => [uv[v * 2], uv[v * 2 + 1]]);
+      corners.push([
+        (corners[0][0] + corners[1][0] + corners[2][0]) / 3,
+        (corners[0][1] + corners[1][1] + corners[2][1]) / 3,
+      ]);
+      const sum = [0, 0, 0];
+      for (const [u, v] of corners) sample(image, u, v).forEach((x, k) => (sum[k] += x / 4));
+      const name = colourClass(sum);
+      if (!classes.has(name)) classes.set(name, { list: [], colour: [0, 0, 0] });
+      const e = classes.get(name);
+      e.list.push(a, b, c);
+      sum.forEach((x, k) => (e.colour[k] += x));
+    }
+    return [...classes].map(([name, { list, colour }]) => {
+      json.accessors.push({
+        componentType: 5125,
+        count: list.length,
+        type: 'SCALAR',
+        data: Uint32Array.from(list),
+      });
+      const n = list.length / 3;
+      json.materials.push({
+        ...structuredClone(material),
+        name: `${material.name}:${name}`,
+        pbrMetallicRoughness: {
+          ...structuredClone(material.pbrMetallicRoughness),
+          baseColorFactor: [...colour.map((x) => (x / n / 255) ** 2.2), 1],
+        },
+      });
+      // (Each its own attributes: they are rewritten one primitive at a time.)
+      return {
+        ...p,
+        attributes: { ...p.attributes },
+        indices: json.accessors.length - 1,
+        material: json.materials.length - 1,
+      };
+    });
+  });
+}
+
+// No pictures: materials keep their colours and factors only.
+delete json.images;
+delete json.textures;
+delete json.samplers;
+for (const m of json.materials ?? []) {
+  const pbr = m.pbrMetallicRoughness ?? {};
+  delete pbr.baseColorTexture;
+  delete pbr.metallicRoughnessTexture;
+  delete m.normalTexture;
+  delete m.occlusionTexture;
+  delete m.emissiveTexture;
+  delete m.extensions;
+}
+delete json.extensionsUsed;
+delete json.extensionsRequired;
+delete json.animations;
+delete json.skins;
 
 // What stays: each primitive's positions, normals and indices.
 for (const mesh of json.meshes ?? [])
@@ -164,7 +301,8 @@ const normal = (a) =>
 // Indices: 16-bit when they fit.
 const indices = (a) =>
   once(`i${a}`, () => {
-    const values = read(json.accessors[a]);
+    const accessor = json.accessors[a];
+    const values = accessor.data ?? read(accessor);
     const big = values.some((v) => v > 65535);
     const out = big ? Uint32Array.from(values) : Uint16Array.from(values);
     return add(

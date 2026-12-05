@@ -24,19 +24,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // (m) under which glass is the lamps' covers; `tyreCell`, how coarse (m)
 // to make tyres modelled finer than the traffic needs.
 export const trafficModels = Object.freeze({
-  lanos: {
-    file: 'lanos.glb',
-    forward: '-x',
-    length: 4.24,
-    paint: ['blue_body', 'gray__body'],
-    glass: ['glass'],
-    metal: ['metall_white'],
-    tyre: ['resin'],
-    tail: ['glass_red'],
-    lamps: ['mirror'],
-    indicator: ['orange'],
-    plates: [0.73, 0.42],
-  },
   // The same Octavia as the police's (below), in plain paint.
   octavia: {
     file: 'police.glb',
@@ -95,16 +82,23 @@ export const trafficModels = Object.freeze({
     forward: '+z',
     length: 4.25,
     glass: ['glass'],
+    // Its tail lamps, split by their picture's colours (tools/strip-glb.mjs
+    // --split Fonar): the red lens lit, the amber indicator blinking, the
+    // ribbed reflector below a darker red, unlit.
+    tail: ['Kuzov1:red'],
+    indicator: ['Kuzov1:amber'],
+    livery: { '#4a0d0a': ['Kuzov1:other'] },
     parts: {
       paint: ['Kuzov', 'Kapot', 'Bagajnik', 'Dver', 'Bamper'],
       tyre: ['Rezina'],
       metal: ['Disk', 'Lable'],
       head: ['Fara_lamp', 'Fara_2'],
-      tail: ['Fonar'],
       indicator: ['Povorotnik'],
       hide: ['Antana'],
     },
     plates: [0.51, 0.42],
+    // (Its suspension lies inside the wheels: only tyres and rims turn.)
+    rolls: ['tyre', 'metal'],
   },
   passat: {
     file: 'passat.glb',
@@ -352,6 +346,37 @@ export function modelParts(scene, spec) {
         top = Math.max(top, p[i + 1]);
   }
   const radius = Math.min(0.42, Math.max(0.27, top / 2));
+  // Each wheel's own hub: the middle of its rim, where it has one (or of its
+  // tyre), and its radius that height (it stands on the ground). Turned
+  // about a point a few centimetres off, a wheel wobbles as it rolls.
+  const rims = pieces.filter(({ kind }) => kind === 'metal');
+  const hubs = axles.map((axle) => {
+    // (From the axle as found, a few times over: the middle of what lies
+    // within the wheel's circle round the last guess.)
+    const middle = (list, [hx, hy]) => {
+      const box = [Infinity, -Infinity, Infinity, -Infinity];
+      let n = 0;
+      for (const { g } of list) {
+        const p = g.attributes.position.array;
+        for (let i = 0; i < p.length; i += 3)
+          if (
+            Math.hypot(p[i] - hx, p[i + 1] - hy) < hy * 0.98 &&
+            Math.abs(p[i + 2]) > W / 2 - 0.42
+          ) {
+            box[0] = Math.min(box[0], p[i]);
+            box[1] = Math.max(box[1], p[i]);
+            box[2] = Math.min(box[2], p[i + 1]);
+            box[3] = Math.max(box[3], p[i + 1]);
+            n++;
+          }
+      }
+      return n > 30 ? [(box[0] + box[1]) / 2, (box[2] + box[3]) / 2] : null;
+    };
+    let hub = [axle, radius];
+    for (let k = 0; k < 4; k++) hub = middle(rims, hub) ?? middle(tyres, hub) ?? hub;
+    // (Far off, it found something else: the axle as found.)
+    return Math.abs(hub[0] - axle) < 0.1 && Math.abs(hub[1] - radius) < 0.08 ? hub : [axle, radius];
+  });
 
   // Each triangle of the tyres, trim and chrome inside a wheel (its middle
   // within the radius of a hub, out toward the side) goes with that wheel
@@ -364,7 +389,8 @@ export function modelParts(scene, spec) {
   for (const { kind, g } of pieces) {
     const p = g.attributes.position.array,
       n = g.attributes.normal.array;
-    const rolls = kind === 'trim' || kind === 'metal' || kind === 'tyre';
+    // (`rolls`: the kinds that turn with the wheels, where only some do.)
+    const rolls = (spec.rolls ?? ['trim', 'metal', 'tyre']).includes(kind);
     const as = kind === 'tyre' ? 'trim' : kind;
     for (let t = 0; t < p.length / 9; t++) {
       const cx = (p[t * 9] + p[t * 9 + 3] + p[t * 9 + 6]) / 3,
@@ -373,12 +399,10 @@ export function modelParts(scene, spec) {
       let key = as;
       if (rolls && Math.abs(cz) > W / 2 - 0.42) {
         // (All its corners inside too: a long sill's middle may fall there.)
-        const a = axles.findIndex(
-          (ax) =>
-            Math.hypot(cx - ax, cy - radius) < radius * 1.04 &&
-            [0, 3, 6].every(
-              (k) => Math.hypot(p[t * 9 + k] - ax, p[t * 9 + k + 1] - radius) < radius * 1.15
-            )
+        const a = hubs.findIndex(
+          ([hx, hy]) =>
+            Math.hypot(cx - hx, cy - hy) < hy * 1.04 &&
+            [0, 3, 6].every((k) => Math.hypot(p[t * 9 + k] - hx, p[t * 9 + k + 1] - hy) < hy * 1.15)
         );
         if (a >= 0) key = `${as} wheel ${a}`;
       }
@@ -409,7 +433,7 @@ export function modelParts(scene, spec) {
   for (const [key, b] of buckets) {
     const [kind, wheel, a] = key.split(' ');
     const g = b.geometry();
-    if (wheel === 'wheel') g.userData.hub = [axles[+a], radius];
+    if (wheel === 'wheel') g.userData.hub = hubs[+a];
     if (kind === 'livery') (parts[key] ??= []).push(g);
     else parts[kind].push(g);
   }
@@ -457,7 +481,7 @@ export function modelParts(scene, spec) {
     parts.beaconBlue = [box(0.25, 0.1, W * 0.32, -0.3, roof + 0.1, -W * 0.18)];
     parts.beaconRed = [box(0.25, 0.1, W * 0.32, -0.3, roof + 0.1, W * 0.18)];
   }
-  return { parts, length: L, width: W, height: H, axles, radius };
+  return { parts, length: L, width: W, height: H, axles: hubs.map(([x]) => x), radius, hubs };
 }
 
 // Loads the models (all at once, in the background, each file once);

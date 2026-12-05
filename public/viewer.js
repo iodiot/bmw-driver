@@ -2115,7 +2115,7 @@ renderer.setAnimationLoop((time) => {
     if (showroom) {
       rig.root.visible = false;
       if (cameraView === 'chase') {
-        if (!orbiting) offset.applyAxisAngle(up, showroomSettings.spin * dt);
+        if (!orbiting && showroom.spinning) offset.applyAxisAngle(up, showroomSettings.spin * dt);
         const length = offset.length();
         offset.setLength(length + (showroom.distance - length) * (1 - Math.exp(-dt / 0.6)));
       }

@@ -1058,7 +1058,6 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
     lorry,
     police,
     // The real cars' stand-ins till their models load.
-    lanos: (spec) => car(spec, profiles.hatch),
     logan: (spec) => car(spec, profiles.sedan),
     octavia: (spec) => car(spec, profiles.sedan),
     camry: (spec) => car(spec, profiles.sedan),

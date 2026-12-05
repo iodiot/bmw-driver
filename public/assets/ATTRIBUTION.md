@@ -84,8 +84,6 @@ Files: `cars/*.glb`, drawn in the traffic by `public/traffic-models.js`.
 All under Creative Commons Attribution 4.0 International (CC BY 4.0),
 https://creativecommons.org/licenses/by/4.0/
 
-- `lanos.glb`: "low-poly Daewoo Lanos" by D_U (https://sketchfab.com/DU1701),
-  https://sketchfab.com/models/537cf27c1f354cd79c4d990759d2da4c
 - `camry.glb`: "Toyota Camry 40" by tnikita (https://sketchfab.com/tnikita),
   https://sketchfab.com/models/560c174d073f4a10bb153ded41ada8c9
 - `logan.glb`: "Renault Logan 2004" by Denis Petrushin (https://sketchfab.com/goooddenis),
@@ -100,7 +98,8 @@ https://creativecommons.org/licenses/by/4.0/
 
 Adaptation: the files are stripped of their textures, texture coordinates and
 tangents, and their positions, normals and indices stored in fewer bits
-(`tools/strip-glb.mjs`). In the game each is turned, scaled to the real
+(`tools/strip-glb.mjs`); the Logan's tail lamps are split into lens, indicator
+and reflector by the colours of its texture first. In the game each is turned, scaled to the real
 car's length and sorted by material into body, glass, trim, chrome and lamps,
 recoloured per car; its wheels are cut out to turn, its tyres may be simplified,
 stray parts and lamp covers are left out, and Ukrainian number plates are added.

@@ -12,7 +12,7 @@ A real-time driving simulation of a BMW M5 F10 in the browser, built on plain Th
 - **Endless motorway**: a dual carriageway with oncoming traffic, procedural bends and hills, bridges, a tunnel, service areas with a fuel station and a village. It is different on every visit.
 - **Real route**: the N-08 from Dnipro to Zaporizhzhia, rebuilt from OpenStreetMap and SRTM data. It has the real bends, heights, villages, buildings, fuel stations and two police checkpoints, shelterbelts between the fields, and a card at the end with the time, speeds, fuel and fines.
 - **Vehicle physics**: tyre slip and grip, per-wheel suspension loads, a seven-speed M DCT, DSC, brakes that heat up, and dents and scratches where the car hits something.
-- **Traffic**: Lanoses, Logans, Octavias, Camrys, Passats and Sprinters (real models, recoloured per car, with turning wheels, lamps and Ukrainian plates) among made-up hatchbacks, SUVs, estates, people carriers and pickups, on an intelligent-driver model with lane changes, cars in a hurry flashing their way past, police chases and pull-overs by a National Police Octavia. Vehicles are instanced meshes, so all the traffic takes a few dozen draw calls.
+- **Traffic**: Logans, Octavias, Camrys, Passats and Sprinters (real models, recoloured per car, with turning wheels, lamps and Ukrainian plates) among made-up hatchbacks, SUVs, estates, people carriers and pickups, on an intelligent-driver model with lane changes, cars in a hurry flashing their way past, police chases and pull-overs by a National Police Octavia. Vehicles are instanced meshes, so all the traffic takes a few dozen draw calls.
 - **Autopilot**: lane keeping, curve-speed planning, overtaking, slowing through checkpoints and stopping to refuel when the tank runs low (it starts with a random amount).
 - **World**: time of day, rain, snow, fog and storms, headlight light patterns, projected sun shadows, a road-ahead minimap and door mirrors.
 - **Picture**: bloom, a grade by time of day and weather, vignette, night grain, a sun lens flare, eyes adapting in the tunnel and a view that widens with speed, all in one pass of about 1 ms.
@@ -54,7 +54,7 @@ npm run bench -- --compare before after
 - **R**: restart. **Esc**: pause.
 - Touch and gamepad are supported.
 
-URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?fuel=40` (litres at the start), `?post=0` (no post-processing), `?fps=0` (no 60 FPS cap; `?fps=30` sets another), `?paused=1`, `?models=0` (no traffic models), `?showroom` (every traffic vehicle in turn, the camera circling it as it drives and runs through its lamps: `[` `]` switch, `L` steps the lamps, `K` repaints).
+URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?fuel=40` (litres at the start), `?post=0` (no post-processing), `?fps=0` (no 60 FPS cap; `?fps=30` sets another), `?paused=1`, `?models=0` (no traffic models), `?showroom` (every traffic vehicle in turn, the camera circling it as it drives and runs through its lamps: `[` `]` switch, `L` steps the lamps, `K` repaints, `O` stops the camera).
 
 ## Layout
 

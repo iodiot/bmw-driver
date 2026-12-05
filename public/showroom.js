@@ -6,12 +6,12 @@ import { vehicleTypes } from './traffic.js';
 // named on the panel. The one shown runs through its lamps by itself:
 // headlamps, brakes, indicators, hazards and the patrol car's light bar,
 // alone and together (L steps on and holds them, Shift+L lets them run).
+// O stops the camera turning, and starts it again.
 // Time of day and weather are the usual buttons'.
 
 // In order: the real cars, the patrol car, the made-up ones.
 export const showroomCars = Object.freeze(
   [
-    ['lanos', 'Daewoo Lanos'],
     ['logan', 'Renault Logan 2004'],
     ['octavia', 'Škoda Octavia II'],
     ['camry', 'Toyota Camry XV40'],
@@ -100,7 +100,8 @@ export function setupShowroom(container, traffic) {
   });
   let selected = 0,
     clock = 0,
-    hold = null;
+    hold = null,
+    spinning = true;
 
   const panel = document.createElement('section');
   panel.className = 'showroom-panel';
@@ -152,12 +153,17 @@ export function setupShowroom(container, traffic) {
     else if (e.code === 'BracketRight') select(selected + 1);
     else if (e.code === 'KeyL') e.shiftKey ? (hold = null) : nextLamps();
     else if (e.code === 'KeyK') repaint();
+    else if (e.code === 'KeyO') spinning = !spinning;
   });
 
   return {
     vehicles,
     get selected() {
       return selected;
+    },
+    // Whether the camera turns round it by itself.
+    get spinning() {
+      return spinning;
     },
     // The camera's distance for the one shown.
     get distance() {

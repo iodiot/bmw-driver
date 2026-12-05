@@ -44,7 +44,7 @@ export const vehicleTypes = Object.freeze({
     width: 1.79,
     speed: [28, 36],
     lanes: fit([0, 1, 2]),
-    weight: 1,
+    weight: 2,
     lorry: false,
   },
   sedan: {
@@ -100,20 +100,12 @@ export const vehicleTypes = Object.freeze({
   },
   // Real cars, as common here as any (models in traffic-models.js; until
   // they load, and on phones, drawn as the made-up ones).
-  lanos: {
-    length: 4.24,
-    width: 1.68,
-    speed: [27, 34],
-    lanes: fit([0, 1, 2]),
-    weight: 2.5,
-    lorry: false,
-  },
   logan: {
     length: 4.25,
     width: 1.74,
     speed: [27, 34],
     lanes: fit([0, 1, 2]),
-    weight: 2.5,
+    weight: 3,
     lorry: false,
   },
   octavia: {
@@ -179,7 +171,6 @@ export const vehicleHeights = Object.freeze({
   van: 2.45,
   lorry: 3.95,
   police: 1.62,
-  lanos: 1.43,
   logan: 1.53,
   octavia: 1.46,
   camry: 1.47,
@@ -357,7 +348,7 @@ export class Traffic {
       at
     ))
       this.keepParked(`fuel ${o}`, true, stationParking(o + at), ({ pick: choice }) => {
-        const kinds = ['lanos', 'logan', 'suv', 'octavia', 'camry', 'passat', 'pickup', 'sprinter'];
+        const kinds = ['hatch', 'logan', 'suv', 'octavia', 'camry', 'passat', 'pickup', 'sprinter'];
         const type = kinds[Math.floor(choice * kinds.length)];
         return {
           type,
