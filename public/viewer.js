@@ -76,7 +76,7 @@ import {
   AutopilotPace,
 } from './lane-keeping.js';
 import { setupSparks } from './sparks.js';
-import { setupMinimap } from './minimap.js';
+import { setupMinimap, keepClear } from './minimap.js';
 import { setMirrorInterval, setupMirrors, setupRearViewMirror } from './mirrors.js';
 import { createWeatherCycle, isWet, weatherCycle } from './weather-cycle.js';
 import { setupLightning } from './lightning.js';
@@ -124,6 +124,9 @@ const $ = (s) => document.querySelector(s);
 const instruments = setupInstruments($('#instruments'));
 const suspensionDisplay = setupSuspensionDisplay($('#suspension-display'));
 const minimap = setupMinimap($('#minimap'));
+// On a narrow screen the top panel and the hint under it would cross the
+// road map: it moves down under them.
+keepClear($('#minimap'), [$('.day-bar'), $('.drive-hint')]);
 const shiftShake = new GearShiftShake();
 const roadJolt = new RoadJolt();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');

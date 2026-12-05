@@ -139,6 +139,48 @@ export function gradeLabel(grade) {
 const font = (weight, size) =>
   `${weight} ${size}px -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif`;
 
+// Where a box fixed at the top left (`box`: left, top, right, height) goes
+// to keep clear of the panels along the top (each left, top, right, bottom;
+// null when hidden): where one crosses it, which on a narrow screen the
+// centred top panel and the hint under it do, under them, `gap` px below.
+export function clearTop(box, panels, gap = 10) {
+  let top = box.top;
+  // (Twice round: moved under one, it may then meet the next one down.)
+  for (let pass = 0; pass < 2; pass++)
+    for (const p of panels) {
+      if (!p) continue;
+      const across = p.left < box.right + gap && p.right > box.left - gap,
+        along = p.top < top + box.height && p.bottom + gap > top;
+      if (across && along) top = Math.max(top, p.bottom + gap);
+    }
+  return top;
+}
+// Keeps `element` clear of `panels` (see clearTop) as the window or the
+// panels change size, or one shows or hides.
+export function keepClear(element, panels, gap = 10) {
+  const place = () => {
+    // (Its own place as laid out, which a shift down does not change.)
+    const box = {
+      left: element.offsetLeft,
+      top: element.offsetTop,
+      right: element.offsetLeft + element.offsetWidth,
+      height: element.offsetHeight,
+    };
+    const boxes = panels.map((panel) => {
+      const r = panel?.getBoundingClientRect();
+      return r && r.width > 0 && r.height > 0 ? r : null;
+    });
+    const down = Math.round(clearTop(box, boxes, gap) - box.top);
+    element.style.transform = down > 0 ? `translateY(${down}px)` : '';
+  };
+  addEventListener('resize', place);
+  if (typeof ResizeObserver !== 'undefined') {
+    const watch = new ResizeObserver(place);
+    for (const panel of panels) if (panel) watch.observe(panel);
+  }
+  place();
+  return place;
+}
 export function setupMinimap(container) {
   const canvas = document.createElement('canvas');
   container.appendChild(canvas);
