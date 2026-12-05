@@ -168,3 +168,24 @@ test('a car going by close whooshes, loudest drawing level; the air rushes with 
   assert.equal(airflowLevel(10), 0);
   assert.ok(airflowLevel(40) < airflowLevel(60) && airflowLevel(80) === 1);
 });
+
+test('Each recorded effect is a credited mono WAV, and hits pick by strength', async () => {
+  const { effects, effectFor } = await import('../public/vehicle-audio.js');
+  const { readFileSync } = await import('node:fs');
+  const credits = readFileSync(
+    new URL('../public/assets/audio/ATTRIBUTION.md', import.meta.url),
+    'utf8'
+  );
+  for (const name of effects) {
+    const file = readFileSync(new URL(`../public/assets/audio/${name}.wav`, import.meta.url));
+    assert.equal(file.toString('ascii', 0, 4), 'RIFF', name);
+    assert.equal(file.toString('ascii', 8, 12), 'WAVE', name);
+    assert.equal(file.readUInt16LE(22), 1, `${name} is mono`);
+    assert.ok(file.length < 700_000, `${name} is small (${file.length} bytes)`);
+    assert.ok(credits.includes(`\`${name}.wav\``), `${name} is credited`);
+  }
+  assert.equal(effectFor('crash', 0.9), 'crash');
+  assert.equal(effectFor('crash', 0.2), 'crash-light');
+  assert.equal(effectFor('rail', 0.8), 'rail-hit');
+  assert.equal(effectFor('rail', 0.1), 'rail-tap');
+});

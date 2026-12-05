@@ -6,6 +6,25 @@ const smooth = (a, b, value) => {
   return t * t * (3 - 2 * t);
 };
 const clips = ['engine-idle', 'engine-low', 'engine-high', 'rain', 'tyres'];
+// Recorded effects (see assets/audio/ATTRIBUTION.md): hits, the scrape along
+// a rail, thunder and the indicator relay. Each one missing (not loaded) falls
+// back to its synthesised version.
+export const effects = Object.freeze([
+  'crash',
+  'crash-light',
+  'rail-hit',
+  'rail-tap',
+  'scrape',
+  'thunder',
+  'signal-tick',
+  'signal-tock',
+]);
+// Which recording a hit of `strength` (0–1) plays: a hard one the full crash
+// (glass and all) or the rattling rail, a light one the short knock.
+export function effectFor(kind, strength) {
+  if (kind === 'crash') return strength > 0.5 ? 'crash' : 'crash-light';
+  return strength > 0.45 ? 'rail-hit' : 'rail-tap';
+}
 const storageKey = 'bmw-driver:sound';
 
 // Recorded layers: the V8 crossfades between idle, low and high recordings by
@@ -290,6 +309,7 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
     elapsed = 0,
     windTime = 0;
   const sources = new Map(),
+    samples = new Map(),
     gains = new Map(),
     filters = new Map(),
     cooldown = { bump: 0, rail: 0, crash: 0 };
@@ -396,6 +416,34 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
     gains.set(name, gain);
     filters.set(name, made);
   }
+  // A recorded effect, once: through `to` (the outside by default), at
+  // `rate`, from `offset` s into it, through an optional low-pass.
+  function play(name, peak, { rate = 1, offset = 0, to = outside, lowpass = 0, attack = 0 } = {}) {
+    const buffer = samples.get(name);
+    if (!buffer) return null;
+    const now = context.currentTime,
+      source = context.createBufferSource(),
+      gain = context.createGain();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    if (attack > 0) {
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), now + attack);
+    } else gain.gain.value = peak;
+    let node = source;
+    if (lowpass > 0) {
+      const filter = context.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = lowpass;
+      filter.Q.value = 0.5;
+      node = node.connect(filter);
+    }
+    node.connect(gain).connect(to);
+    source.start(now, offset);
+    return source;
+  }
+  // (A little higher or lower each time, so repeats do not sound the same.)
+  const vary = (spread = 0.06) => 1 + spread * (2 * Math.random() - 1);
   function synthesise() {
     const rate = context.sampleRate,
       length = Math.round(rate * 2);
@@ -419,22 +467,38 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
     // a car going by.
     layer('airflow', noiseBuffer, [['bandpass', 800, 0.6]]);
     layer('pass', noiseBuffer, [['bandpass', 520, 0.8]]);
-    // Metal on metal: two narrow resonances over the noise.
-    layer('scrape', noiseBuffer, [
-      ['bandpass', 1700, 7],
-      ['peaking', 3900, 6],
-    ]);
-    filters.get('scrape')[1].gain.value = 14;
+    // Metal on metal: the recorded scrape, brighter the faster it slides;
+    // without it, two narrow resonances over the noise.
+    if (samples.has('scrape'))
+      layer('scrape', samples.get('scrape'), [
+        ['lowpass', 4000, 0.5],
+        ['highpass', 180, 0.5],
+      ]);
+    else {
+      layer('scrape', noiseBuffer, [
+        ['bandpass', 1700, 7],
+        ['peaking', 3900, 6],
+      ]);
+      filters.get('scrape')[1].gain.value = 14;
+    }
   }
   async function load() {
     showStatus('Loading sound…');
-    const decoded = await Promise.all(
-      clips.map(async (name) => {
-        const response = await fetch(new URL(`./assets/audio/${name}.wav`, import.meta.url));
-        if (!response.ok) throw new Error('Audio file unavailable');
-        return [name, await context.decodeAudioData(await response.arrayBuffer())];
-      })
-    );
+    const fetchClip = async (name) => {
+      const response = await fetch(new URL(`./assets/audio/${name}.wav`, import.meta.url));
+      if (!response.ok) throw new Error('Audio file unavailable');
+      return [name, await context.decodeAudioData(await response.arrayBuffer())];
+    };
+    const [decoded] = await Promise.all([
+      Promise.all(clips.map(fetchClip)),
+      // (An effect that fails to load keeps its synthesised voice.)
+      ...effects.map((name) =>
+        fetchClip(name).then(
+          ([, buffer]) => samples.set(name, buffer),
+          () => {}
+        )
+      ),
+    ]);
     const start = context.currentTime + 0.04;
     for (const [name, buffer] of decoded) {
       const source = context.createBufferSource(),
@@ -455,6 +519,10 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
   function knock(strength, metal) {
     const now = context.currentTime,
       end = now + (metal ? 0.6 : 0.3);
+    // Into the rail: the recorded clang (a hard hit rattling on), over the
+    // body's thump below.
+    const recorded =
+      metal && play(effectFor('rail', strength), 0.35 + 0.9 * strength, { rate: vary() });
     const envelope = (peak, decay) => {
       const gain = context.createGain();
       gain.gain.setValueAtTime(0.0001, now);
@@ -477,7 +545,7 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
     burst.connect(low).connect(envelope(strength * (metal ? 0.4 : 0.3), 0.16));
     burst.start(now, Math.random());
     burst.stop(end);
-    if (metal) {
+    if (metal && !recorded) {
       for (const [frequency, q, decay] of [
         [1250, 18, 0.55],
         [2870, 22, 0.4],
@@ -525,6 +593,12 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
     thud.connect(envelope(strength * 0.9, 0.38));
     thud.start(now);
     thud.stop(now + 0.45);
+    // The recorded crash (panels, plastic and, in a hard hit, glass) over
+    // the thud; without it, its parts made from noise.
+    if (play(effectFor('crash', strength), 0.4 + 0.9 * strength, { rate: vary(0.05) })) {
+      knocks++;
+      return;
+    }
     // Crumpling panels, low and broad.
     noise(now, 0.4, 'bandpass', 520, 0.7, strength * 0.75, 0.3);
     // Plastic cracking: a run of short bright snaps.
@@ -613,6 +687,8 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
     // light ("tick") and lower as they go out ("tock").
     tick(on) {
       if (!ready || !sound.checked || !running()) return;
+      // The recorded relay, "tick" and "tock".
+      if (play(on ? 'signal-tick' : 'signal-tock', on ? 0.42 : 0.34, { to: master })) return;
       const now = context.currentTime;
       const click = context.createBufferSource(),
         band = context.createBiquadFilter(),
@@ -689,6 +765,17 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
       const now = context.currentTime,
         far = clamp(distance / 4000, 0, 1),
         length = 3.5 + 3 * far + Math.random() * 2;
+      // The recording: its crack only from a near strike (a far one starts
+      // past it), duller, deeper and slower to swell the farther off.
+      if (
+        play('thunder', loudness * 1.5, {
+          rate: (1 - 0.18 * far) * vary(0.04),
+          offset: distance < 1200 ? 0 : 0.25,
+          lowpass: 6000 - 5300 * far,
+          attack: distance < 1200 ? 0 : 0.06 + 0.5 * far,
+        })
+      )
+        return;
       const voice = (filterType, frequency, q, at) => {
         const source = context.createBufferSource(),
           filter = context.createBiquadFilter(),
@@ -902,7 +989,11 @@ export function setupVehicleAudio({ sound, volume, status, misfire = false }) {
       pitch('tyres', road.squeal > mix.tyres ? road.squealRate : mix.tyreRate, 0.08);
       pitch('crunch', road.crunchRate, 0.1);
       tune('roll', road.rollFreq);
-      tune('scrape', road.scrapeFreq);
+      if (samples.has('scrape')) {
+        // The recording: brighter and a little higher the faster it slides.
+        tune('scrape', road.scrapeFreq * 2.4);
+        pitch('scrape', 0.85 + (0.3 * (road.scrapeFreq - 1300)) / 1600, 0.1);
+      } else tune('scrape', road.scrapeFreq);
       engineFilter.frequency.setTargetAtTime(mix.cutoff * road.engineCutoff, now, 0.08);
       // A patrol car's siren: a wail rising and falling over four seconds,
       // louder as it comes nearer (and muffled in the cabin, as the
