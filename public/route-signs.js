@@ -30,30 +30,44 @@ export function routeSigns(places) {
   return out.filter((s) => s.at > 20).sort((a, b) => a.at - b.at);
 }
 
+// The board's face: as on the real signs the lettering is one size and the
+// board as long as the name needs (a fixed board left a short name lost in
+// white, and squeezed a long one). Returns the texture and its width (m).
+const boardHeight = 0.66,
+  pixelsPerMetre = 160 / boardHeight;
+const signFont = '700 70px "Helvetica Neue", Arial, sans-serif';
+let measure = null;
+function textWidth(text) {
+  if (typeof document === 'undefined') return text.length * 40;
+  measure ??= document.createElement('canvas').getContext('2d');
+  measure.font = signFont;
+  return measure.measureText(text).width;
+}
+export function boardWidth(kind, name) {
+  const px = textWidth(name) + 2 * 52 + (kind === 'turn' ? 104 : 0);
+  return Math.min(3.2, Math.max(1.3, px / pixelsPerMetre));
+}
 function face(kind, name, side) {
-  return canvasTexture(512, 160, (g, w, h) => {
+  const width = boardWidth(kind, name);
+  const texture = canvasTexture(Math.round(width * pixelsPerMetre), 160, (g, w, h) => {
     const blue = kind === 'turn';
     g.fillStyle = blue ? '#1f4fa8' : '#f6f6f2';
     g.fillRect(0, 0, w, h);
+    // A thin border just inside the edge.
     g.strokeStyle = blue ? '#ffffff' : '#1b1b1b';
-    g.lineWidth = 10;
-    g.strokeRect(9, 9, w - 18, h - 18);
+    g.lineWidth = 7;
+    g.strokeRect(8, 8, w - 16, h - 16);
     g.fillStyle = blue ? '#ffffff' : '#141414';
     g.textBaseline = 'middle';
     g.textAlign = 'center';
-    let size = 74;
-    const font = () => `700 ${size}px "Helvetica Neue", Arial, sans-serif`;
-    g.font = font();
-    const room = blue ? w - 150 : w - 60;
-    while (g.measureText(name).width > room && size > 34) {
-      size -= 2;
-      g.font = font();
-    }
-    const x = blue ? (side === 'left' ? w / 2 + 40 : w / 2 - 40) : w / 2;
-    g.fillText(name, x, h / 2 + 4);
+    g.font = signFont;
+    // (Squeezed only past the longest board.)
+    const room = w - 2 * 46 - (blue ? 104 : 0);
+    const x = blue ? (side === 'left' ? w / 2 + 52 : w / 2 - 52) : w / 2;
+    g.fillText(name, x, h / 2 + 4, room);
     if (blue) {
       // The arrow toward it.
-      const ax = side === 'left' ? 62 : w - 62,
+      const ax = side === 'left' ? 66 : w - 66,
         dir = side === 'left' ? -1 : 1;
       g.beginPath();
       g.moveTo(ax + dir * 34, h / 2);
@@ -69,13 +83,14 @@ function face(kind, name, side) {
     if (kind === 'leave') {
       // Crossed out: leaving the village.
       g.strokeStyle = '#d3242c';
-      g.lineWidth = 16;
+      g.lineWidth = 13;
       g.beginPath();
-      g.moveTo(30, h - 24);
-      g.lineTo(w - 30, 24);
+      g.moveTo(24, h - 22);
+      g.lineTo(w - 24, 22);
       g.stroke();
     }
   });
+  return { texture, width };
 }
 
 export function setupRouteSigns(scene, route) {
@@ -86,29 +101,29 @@ export function setupRouteSigns(scene, route) {
   post.translate(0, 1.2, 0);
   const steel = new THREE.MeshStandardMaterial({ color: 0x8c9196, metalness: 0.5, roughness: 0.5 });
   const back = new THREE.MeshStandardMaterial({ color: 0x5f6468, roughness: 0.7 });
-  const board = new THREE.PlaneGeometry(2.1, 0.66);
-  // Facing the traffic (along −x).
-  board.rotateY(-Math.PI / 2);
-  const backing = new THREE.BoxGeometry(0.03, 0.68, 2.12);
-  // And the end's own at its edge, where the drive ends.
-  const specs = [
+  const signs = [
     ...routeSigns(route.places),
+    // And the end's own at its edge, where the drive ends.
     { at: route.length - 150, kind: 'enter', name: route.to },
-  ];
-  const signs = specs.map((spec) => {
+  ].map((spec) => {
+    const { texture, width } = face(spec.kind, spec.name, spec.side);
+    // The board, facing the traffic (along −x), on its backing, between
+    // two posts.
+    const board = new THREE.PlaneGeometry(width, boardHeight);
+    board.rotateY(-Math.PI / 2);
     const sign = new THREE.Group();
     sign.name = `Route sign ${spec.name}`;
-    for (const z of [-0.75, 0.75]) {
+    for (const z of [-1, 1]) {
       const p = new THREE.Mesh(post, steel);
-      p.position.set(0.03, 0, z);
+      p.position.set(0.03, 0, z * Math.max(0.45, width / 2 - 0.3));
       sign.add(p);
     }
     const panel = new THREE.Mesh(
       board,
-      new THREE.MeshStandardMaterial({ map: face(spec.kind, spec.name, spec.side), roughness: 0.6 })
+      new THREE.MeshStandardMaterial({ map: texture, roughness: 0.6 })
     );
     panel.position.y = 2.2;
-    const rear = new THREE.Mesh(backing, back);
+    const rear = new THREE.Mesh(new THREE.BoxGeometry(0.03, boardHeight, width), back);
     rear.position.set(0.03, 2.2, 0);
     sign.add(panel, rear);
     sign.visible = false;

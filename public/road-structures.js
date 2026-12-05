@@ -376,16 +376,20 @@ function roundedPanel(g, x, y, w, h, r, fill, stroke, line) {
     g.stroke();
   }
 }
-// The European route number: white on a green plate with a white border.
-function routeShield(g, x, y, label = 'E40') {
-  roundedPanel(g, x, y, 120, 58, 8, motorwayGreen, '#ffffff', 5);
-  g.fillStyle = '#ffffff';
+// The road's number on a plate with a white border, white on green for a
+// European route, on red for a Ukrainian national road (the route's Н-08),
+// as wide as the number needs.
+function routeShield(g, x, y, label = 'E40', colour = motorwayGreen) {
   g.font = signFont(40);
+  const width = Math.max(120, g.measureText(label).width + 36);
+  roundedPanel(g, x, y, width, 58, 8, colour, '#ffffff', 5);
+  g.fillStyle = '#ffffff';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(label, x + 60, y + 31);
+  g.fillText(label, x + width / 2, y + 31);
   g.textAlign = 'left';
 }
+const nationalRed = '#c8202a';
 // The fuel pump pictogram, black, centred at x, y.
 function fuelPump(g, x, y, scale) {
   g.save();
@@ -563,7 +567,8 @@ const signFaces = {
     dynamic: true,
     draw(g, w, h, at) {
       roundedPanel(g, 4, 4, w - 8, h - 8, 22, motorwayGreen, '#ffffff', 8);
-      routeShield(g, 36, 30);
+      if (route) routeShield(g, 36, 30, route.road, nationalRed);
+      else routeShield(g, 36, 30);
       const rows = (route ? routeBoards(at) : endlessBoards(at)).filter(([, km]) => km > 0);
       g.fillStyle = '#ffffff';
       g.textBaseline = 'alphabetic';
@@ -724,7 +729,8 @@ const signFaces = {
       g.fillText(route ? 'АЗС' : 'Макарів', 36, 96);
       g.font = signFont(46, 600);
       g.fillText(route ? 'Кафе · P' : 'Житомир', 36, 178);
-      arrow(g, 400, 160, Math.PI / 4, 110, 18);
+      // (Clear of the border.)
+      arrow(g, 362, 196, Math.PI / 4, 104, 18);
     },
   }),
 };

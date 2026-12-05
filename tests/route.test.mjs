@@ -102,3 +102,13 @@ test('a route bends smoothly between its samples rather than at each', async () 
     fineMax = Math.max(fineMax, Math.abs(turn(fine, i, 10 / routeRefine)));
   assert.ok(fineMax < coarseMax / 2.5, `${fineMax} vs ${coarseMax}`);
 });
+
+test('A place-name board is as long as its name needs', async () => {
+  const { boardWidth } = await import('../public/route-signs.js');
+  const short = boardWidth('enter', 'Надія'),
+    long = boardWidth('enter', 'Червонокам’яне');
+  assert.ok(long > short + 0.5, `${short.toFixed(2)} m and ${long.toFixed(2)} m`);
+  assert.ok(short >= 1.3 && long <= 3.2);
+  // The blue sign to a village off the road has room for its arrow too.
+  assert.ok(boardWidth('turn', 'Надія') > short);
+});
