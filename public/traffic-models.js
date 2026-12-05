@@ -17,7 +17,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // `tailLamps` add lenses where a model has none of its own (at the front or
 // rear corners, `y` up and `z` out, m); `plates`, the heights of the rear
 // and front number plates (m); `parts`, kinds by the start of the parts'
-// own names, before their materials; `lamps`, reflectors front and rear
+// own names, before their materials; `tailDim`, parts of the tail lamps
+// lit dimmer; `plateSpots`, its own number plates (ours go on them);
+// `lamps`, reflectors front and rear
 // (lit as headlamps at the front, and at the back as `lampsRear` says,
 // chrome if not); `stretch`, its proportions put right
 // (x, y, z, once turned) where the model's are off; `sill`, the height
@@ -141,6 +143,8 @@ function kindOf(spec, name, part) {
   if (spec.tail?.includes(name)) return 'tail';
   if (spec.headMaterials?.includes(name)) return 'head';
   if (spec.indicator?.includes(name)) return 'indicator';
+  if (spec.tailDim?.includes(name)) return 'tailDim';
+  if (spec.plateSpots?.includes(name)) return 'plateSpot';
   if (spec.lamps?.includes(name)) return 'lamp';
   return 'trim';
 }
@@ -384,12 +388,16 @@ export function modelParts(scene, spec) {
     head: [],
     left: [],
     right: [],
+    tailDim: [],
   };
+  // Its own number plates' places (see plateSpots), not drawn.
+  const spots = [];
   for (const [key, b] of buckets) {
     const [kind, wheel, a] = key.split(' ');
     const g = b.geometry();
     if (wheel === 'wheel') g.userData.hub = hubs[+a];
     if (kind === 'livery') (parts[key] ??= []).push(g);
+    else if (kind === 'plateSpot') spots.push(g);
     else parts[kind].push(g);
   }
 
@@ -398,7 +406,12 @@ export function modelParts(scene, spec) {
   // (`z`: across, if not in the middle.)
   const reachAt = (y, dir, z = 0, band = W * 0.3) => {
     let reach = -Infinity;
-    for (const g of [...parts.paint, ...parts.trim]) {
+    // (Over all of the body, its chrome and black parts too: a plate set
+    // by the paint alone went in behind a bumper's frame.)
+    const body = Object.entries(parts)
+      .filter(([kind]) => !['plate', 'tail', 'tailDim', 'head', 'left', 'right'].includes(kind))
+      .flatMap(([, list]) => list);
+    for (const g of body) {
       if (g.userData.hub) continue;
       const p = g.attributes.position.array;
       for (let i = 0; i < p.length; i += 3)
@@ -419,9 +432,38 @@ export function modelParts(scene, spec) {
       parts.tail.push(box(0.03, tall, width, reachAt(y, -1, side * z, 0.06) + 0.02, y, side * z));
     }
   // Its number plates, Ukrainian, front and rear.
+  // Where the model has plates of its own, ours go on them, as large, a
+  // little proud; elsewhere at the heights given, on the body's face.
   const [rearY, frontY] = spec.plates;
-  parts.plate.push(plateAt(reachAt(rearY, -1) + 0.065, rearY, -1));
-  parts.plate.push(plateAt(reachAt(frontY, 1) - 0.065, frontY, 1));
+  for (const facing of [-1, 1]) {
+    const box = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+    for (const g of spots) {
+      const p = g.attributes.position.array;
+      for (let i = 0; i < p.length; i += 3)
+        if (Math.sign(p[i]) === facing)
+          for (let k = 0; k < 3; k++) {
+            box[k * 2] = Math.min(box[k * 2], p[i + k]);
+            box[k * 2 + 1] = Math.max(box[k * 2 + 1], p[i + k]);
+          }
+    }
+    if (Number.isFinite(box[0])) {
+      const g = new THREE.PlaneGeometry(
+        Math.min(0.6, Math.max(0.44, box[5] - box[4])),
+        Math.min(0.15, Math.max(0.1, box[3] - box[2]))
+      );
+      g.rotateY((facing * Math.PI) / 2);
+      g.translate(
+        (facing > 0 ? box[1] : box[0]) + facing * 0.012,
+        (box[2] + box[3]) / 2,
+        (box[4] + box[5]) / 2
+      );
+      parts.plate.push(g);
+    } else {
+      const y = facing > 0 ? frontY : rearY;
+      parts.plate.push(plateAt(reachAt(y, facing) - facing * 0.06, y, facing));
+    }
+  }
+  for (const g of spots) g.dispose();
   // A patrol car's light bar: a dark base across the roof, the blue lamp on
   // the left and the red on the right (as the made-up one's, see police()
   // in traffic-view.js).

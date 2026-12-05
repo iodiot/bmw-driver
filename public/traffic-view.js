@@ -991,6 +991,18 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
       roughness: 0.1,
       envMapIntensity: 0.4,
     }),
+    // The real cars' (traffic-models.js) see-through: they have seats and
+    // dashboards behind it, the made-up ones nothing.
+    clearGlass: new THREE.MeshStandardMaterial({
+      name: 'Traffic clear glass',
+      color: 0x0c1116,
+      metalness: 0.2,
+      roughness: 0.06,
+      envMapIntensity: 0.6,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+    }),
     trim: new THREE.MeshStandardMaterial({ name: 'Traffic trim', color: 0x15171a, roughness: 0.8 }),
     metal: new THREE.MeshStandardMaterial({
       name: 'Traffic wheels',
@@ -1107,8 +1119,13 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
   // livery's parts, 'livery #rrggbb', are painted that colour).
   // Each type's wheelbase (m), for the steering angle.
   const wheelbases = {};
-  // `flatKinds`: the parts that cast its sun shadow.
-  const meshesOf = (type, parts, flatKinds = ['paint', 'trailer', 'glass', 'trim']) => {
+  // `flatKinds`: the parts that cast its sun shadow; `model`: a real car's.
+  const meshesOf = (
+    type,
+    parts,
+    flatKinds = ['paint', 'trailer', 'glass', 'trim'],
+    model = false
+  ) => {
     // The steering axle: the front one; its wheels turn about uprights
     // this far out each side (the middle of what is on them).
     const hubbed = Object.keys(wheelKinds).flatMap((kind) =>
@@ -1148,12 +1165,22 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
         const geometry = mergeGeometries(pieces, false);
         for (const g of pieces) g.dispose();
         for (const g of list) g.dispose();
-        const lamp = ['tail', 'head', 'left', 'right', 'beaconBlue', 'beaconRed'].includes(kind);
+        const lamp = [
+          'tail',
+          'tailDim',
+          'head',
+          'left',
+          'right',
+          'beaconBlue',
+          'beaconRed',
+        ].includes(kind);
         const material = lamp
           ? materials.lamp
           : kind.startsWith('livery')
             ? materials.paint
-            : materials[kind];
+            : kind === 'glass' && model
+              ? materials.clearGlass
+              : materials[kind];
         // How far each vehicle has rolled (m), turning its wheels, and its
         // steering angle.
         if (rolling)
@@ -1179,7 +1206,10 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
         mesh.name = `Traffic ${type} ${kind}`;
         group.add(mesh);
         let flat = null;
-        if (flatKinds.includes(kind)) {
+        if (
+          flatKinds.includes(kind) ||
+          (flatKinds.includes('livery') && kind.startsWith('livery'))
+        ) {
           flat = new THREE.InstancedMesh(geometry, sunShadow, capacity);
           flat.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           flat.count = 0;
@@ -1209,9 +1239,9 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
         shadowMeshes.splice(shadowMeshes.indexOf(flat), 1);
       }
     }
-    // (Its shadow from the body and glass alone: their trim is finer, and
-    // its shadow lost under theirs.)
-    meshes[type] = meshesOf(type, parts, ['paint', 'glass']);
+    // (Its shadow from all of it, wheels and black parts too: from the body
+    // and glass alone it had holes.)
+    meshes[type] = meshesOf(type, parts, ['paint', 'glass', 'trim', 'metal', 'livery'], true);
   };
   const loaded = models
     ? loadTrafficModels().then((cars) => {
@@ -1595,6 +1625,10 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
           else if (kind === 'trailer') colour.copy(paintOf(v.trailer)).multiplyScalar(shade);
           else if (kind === 'tail')
             colour.copy(braking ? lit.brake : lamps > 0.5 ? lit.tail : lit.off);
+          else if (kind === 'tailDim')
+            colour
+              .copy(braking ? lit.brake : lamps > 0.5 ? lit.tail : lit.off)
+              .multiplyScalar(0.45);
           else if (kind === 'head') colour.copy(lamps > 0.5 ? lit.headNight : lit.headDay);
           else if (kind === 'beaconBlue' || kind === 'beaconRed')
             colour.copy(
@@ -1615,12 +1649,16 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
           else colour.setRGB(shade, shade, shade);
           mesh.setColorAt(index, colour);
         }
-        // The soft shadow under it.
+        // The soft shadow under it, where the sun casts none (by night, in
+        // the tunnel, under a bridge): beside a sun shadow it showed as a
+        // square.
         position.y = 0.03;
         euler.set(0, heading, 0);
         rotation.setFromEuler(euler);
-        matrix.compose(position, rotation, new THREE.Vector3(v.length + 0.7, 1, v.width + 0.6));
-        shadow.setMatrixAt(shadows++, matrix);
+        if (!(showShadows && sunlit)) {
+          matrix.compose(position, rotation, new THREE.Vector3(v.length + 0.7, 1, v.width + 0.6));
+          shadow.setMatrixAt(shadows++, matrix);
+        }
         // A patrol car's light bar after dark: its blue and red on the road.
         if (v.police?.lights && lamps > 0.5) {
           euler.set(0, heading, 0);

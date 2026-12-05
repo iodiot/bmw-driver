@@ -4,19 +4,30 @@
 // (KHR_mesh_quantization, read by three.js as it is): positions as 16-bit
 // integers within each mesh's bounds (a node above it scales them back),
 // normals as 8-bit, indices as 16-bit where they fit.
-//   node tools/strip-glb.mjs in.glb out.glb [--split Fonar,Fara]
+//   node tools/strip-glb.mjs in.glb out.glb [--split Fonar,Fara] [--uv plate=0,0,0.6,0.15]
 // --split: the parts (by the start of their names, or their materials')
 // whose picture told
 // their pieces apart, a lamp's red lens from its amber indicator, white
 // reversing lamp and dark housing: each split by the colour under it into
 // materials of their own, named after the old with the colour after a colon
 // (red, amber, white, grey, dark, other).
+// --uv: a name for what lies within a rectangle of the picture (u0, v0, u1,
+// v1, as glTF counts them, from the top left), before its colour: the
+// number plates printed on it, say. Several, comma-joined.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 
 const [input, output] = process.argv.slice(2);
 const splitAt = process.argv.indexOf('--split');
 const splitParts = splitAt > 0 ? process.argv[splitAt + 1].split(',') : [];
+const uvAt = process.argv.indexOf('--uv');
+const uvRects =
+  uvAt > 0
+    ? process.argv[uvAt + 1].split(/,(?=[a-z])/i).map((entry) => {
+        const [name, rect] = entry.split('=');
+        return { name, rect: rect.split(',').map(Number) };
+      })
+    : [];
 const file = readFileSync(input);
 const jsonLength = file.readUInt32LE(12);
 const json = JSON.parse(file.subarray(20, 20 + jsonLength).toString('utf8'));
@@ -146,7 +157,10 @@ for (const node of json.nodes ?? []) {
       ]);
       const sum = [0, 0, 0];
       for (const [u, v] of corners) sample(image, u, v).forEach((x, k) => (sum[k] += x / 4));
-      const name = colourClass(sum);
+      const [cu, cv] = corners[3];
+      const name =
+        uvRects.find(({ rect: [u0, v0, u1, v1] }) => cu >= u0 && cu <= u1 && cv >= v0 && cv <= v1)
+          ?.name ?? colourClass(sum);
       if (!classes.has(name)) classes.set(name, { list: [], colour: [0, 0, 0] });
       const e = classes.get(name);
       e.list.push(a, b, c);

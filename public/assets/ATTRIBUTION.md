@@ -99,8 +99,9 @@ https://creativecommons.org/licenses/by/4.0/
 
 Adaptation: the files are stripped of their textures, texture coordinates and
 tangents, and their positions, normals and indices stored in fewer bits
-(`tools/strip-glb.mjs`); the Mégane's lamps, badges and black parts, drawn by
-one texture, are split by its colours first. In the game each is turned, scaled to the real
+(`tools/strip-glb.mjs`); the Mégane's lamps, badges, plates and black parts,
+drawn by one texture, are split by its colours (and the plates by where they
+lie on it) first. In the game each is turned, scaled to the real
 car's length and sorted by material into body, glass, trim, chrome and lamps,
 recoloured per car; its wheels are cut out to turn, its tyres may be simplified,
 stray parts and lamp covers are left out, and Ukrainian number plates are added.
