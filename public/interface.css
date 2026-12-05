@@ -2108,3 +2108,75 @@ body[data-capture='true'] .trip-summary {
     animation: none;
   }
 }
+
+/* The showroom (?showroom): the vehicle shown, named, with its controls. */
+.showroom-panel {
+  position: fixed;
+  z-index: 3;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  color: #f3f7fa;
+  font-family: 'Helvetica Neue', Arial, sans-serif;
+  background: linear-gradient(180deg, #0c121acc, #0c121ae6);
+  border: 1px solid #ffffff33;
+  border-radius: 16px;
+  box-shadow:
+    0 14px 40px #00000059,
+    inset 0 1px 0 #ffffff26;
+  backdrop-filter: blur(8px);
+}
+.showroom-panel button {
+  min-height: 34px;
+  padding: 0 12px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  background: #ffffff14;
+  border: 1px solid #ffffff2e;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.showroom-panel button:hover {
+  background: #ffffff26;
+}
+.showroom-prev,
+.showroom-next {
+  width: 36px;
+  font-size: 22px !important;
+  line-height: 1;
+}
+.showroom-title {
+  display: grid;
+  min-width: 280px;
+  text-align: center;
+}
+.showroom-count {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #ffffffb3;
+}
+.showroom-name {
+  font-size: 16px;
+}
+.showroom-type {
+  font-size: 12px;
+  color: #9fd0ff;
+}
+.showroom-lamps {
+  min-width: 250px;
+  text-align: left;
+}
+.showroom-on #minimap,
+.showroom-on .drive-hint,
+.showroom-on #suspension-display,
+.showroom-on #instruments,
+.showroom-on .touch-controls,
+.showroom-on .route-card {
+  display: none !important;
+}

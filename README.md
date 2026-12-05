@@ -54,7 +54,7 @@ npm run bench -- --compare before after
 - **R**: restart. **Esc**: pause.
 - Touch and gamepad are supported.
 
-URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?fuel=40` (litres at the start), `?post=0` (no post-processing), `?fps=0` (no 60 FPS cap; `?fps=30` sets another), `?paused=1`.
+URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?fuel=40` (litres at the start), `?post=0` (no post-processing), `?fps=0` (no 60 FPS cap; `?fps=30` sets another), `?paused=1`, `?models=0` (no traffic models), `?showroom` (every traffic vehicle in turn, the camera circling it as it drives and runs through its lamps: `[` `]` switch, `L` steps the lamps, `K` repaints).
 
 ## Layout
 

@@ -1527,9 +1527,11 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
         const cover = Math.max(0, tunnelCover(v.x, v.lat) - playerCover);
         const shade = 1 - 0.75 * cover;
         // (A car parked at a fuel station has its lamps off.)
+        // (The showroom's vehicle says for itself: `lit` and `brake`.)
         const lamps =
-          v.parked && !v.police ? 0 : Math.max(night, tunnelCover(v.x, v.lat) > 0.1 ? 1 : 0);
-        const braking = v.accel < -1.2;
+          v.lit ??
+          (v.parked && !v.police ? 0 : Math.max(night, tunnelCover(v.x, v.lat) > 0.1 ? 1 : 0));
+        const braking = v.brake ?? v.accel < -1.2;
         // No sun shadow in the tunnel or in a bridge's shade.
         const sunlit =
           tunnelCover(v.x, v.lat) < 0.3 &&

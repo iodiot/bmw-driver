@@ -26,6 +26,7 @@ import { setupRain } from './rain.js';
 import { setupBodyWater } from './body-water.js';
 import { setupWipers } from './wipers.js';
 import { setupTraffic } from './traffic-view.js';
+import { setupShowroom, showroomCars, showroomSettings } from './showroom.js';
 import { collideWithTraffic, trafficShade } from './traffic.js';
 import { RunTimer, describeRun } from './runs.js';
 import { setupSpeedCameras, camerasPassed, fineFor, cameraSpeed } from './speed-cameras.js';
@@ -327,15 +328,25 @@ function applyGraphics(level) {
 applyGraphics(graphics);
 // Cars, vans and lorries on the motorway (see traffic.js).
 // So many to a lane: two-lane roads are no more crowded than three-lane.
+// The showroom (?showroom, see showroom.js): every vehicle in a column
+// beside the car, for a look at each; no other traffic.
+const showroomMode = new URLSearchParams(location.search).has('showroom');
 const trafficView = setupTraffic(scene, {
-    count: laneCount * (lowPower ? 3 : 4),
+    count: showroomMode ? showroomCars.length + 1 : laneCount * (lowPower ? 3 : 4),
     // The other way, on the route's dual carriageway.
-    oncoming: Math.round(laneCount * (lowPower ? 2 : 3.5)),
+    oncoming: showroomMode ? 0 : Math.round(laneCount * (lowPower ? 2 : 3.5)),
     // The real cars' models (some 10 MB) not on phones; ?models=0 leaves
     // them out anywhere.
     models: !lowPower && new URLSearchParams(location.search).get('models') !== '0',
   }),
   traffic = trafficView.traffic;
+const showroom = showroomMode ? setupShowroom(document.body, traffic) : null;
+// (In the showroom the camera circles the vehicle shown, but not while it
+// is being dragged round by hand.)
+let orbiting = false;
+controls.addEventListener('start', () => (orbiting = true));
+controls.addEventListener('end', () => (orbiting = false));
+if (showroom) controls.maxDistance = 40;
 // Timed runs and speed cameras, announced in short notices.
 const toasts = setupToasts(document.body),
   runTimer = new RunTimer(),
@@ -1555,7 +1566,8 @@ let sinceEscapeMove = 0,
   // The patrol car last announced.
   policeSeen = null;
 function chasedBy() {
-  const chaser = sim ? traffic.chaser : null;
+  // (The showroom's patrol car only shows its light bar.)
+  const chaser = sim && !showroom ? traffic.chaser : null;
   if (!chaser) return null;
   const behind = sim.x - chaser.x;
   return behind > -10 && behind < escapeRange ? chaser : null;
@@ -1933,7 +1945,9 @@ renderer.setAnimationLoop((time) => {
         // Checkpoints: a walking pace through, police or not.
         checkpointSpeed(sim.x),
         // A stop for fuel: slowing off the motorway, to a stop at the pump.
-        stop ? pitSpeed(sim.x, stop.at, stop.filled) : Infinity
+        stop ? pitSpeed(sim.x, stop.at, stop.filled) : Infinity,
+        // In the showroom, an easy pace beside the column.
+        showroom ? showroomSettings.speed : Infinity
       );
       input.cruiseAccel = pace.accel;
       // Firmer on the brakes at speed, gentler on snow.
@@ -1963,15 +1977,18 @@ renderer.setAnimationLoop((time) => {
     sim.step(dt, input, driving, { raining: wetWeather() });
     if (driving) {
       const lat = roadLateral(sim.x, sim.z);
-      traffic.step(
-        dt,
-        Math.abs(lat) < guardrailOffset + 0.3 && !sim.reversing
-          ? { x: sim.x, lat, speed: sim.speed }
-          : null
-      );
+      if (showroom) showroom.update(dt, { x: sim.x, lat, speed: sim.speed });
+      else
+        traffic.step(
+          dt,
+          Math.abs(lat) < guardrailOffset + 0.3 && !sim.reversing
+            ? { x: sim.x, lat, speed: sim.speed }
+            : null
+        );
       // Traffic, and the buildings, fences and poles by the country road.
       const solid = collideWithSolids(sim);
-      const trafficHit = collideWithTraffic(sim, traffic);
+      // (The showroom's vehicle drives where the hidden car does.)
+      const trafficHit = showroom ? null : collideWithTraffic(sim, traffic);
       const hit =
         solid && (!trafficHit || solid.strength > trafficHit.strength) ? solid : trafficHit;
       if (hit && (!sim.railContact || hit.strength > sim.railContact.strength))
@@ -2093,6 +2110,16 @@ renderer.setAnimationLoop((time) => {
       )
         chaseSwing = false;
     }
+    // The showroom: round and round the vehicle shown, as far off as its
+    // size wants; the car itself hidden in its place.
+    if (showroom) {
+      rig.root.visible = false;
+      if (cameraView === 'chase') {
+        if (!orbiting) offset.applyAxisAngle(up, showroomSettings.spin * dt);
+        const length = offset.length();
+        offset.setLength(length + (showroom.distance - length) * (1 - Math.exp(-dt / 0.6)));
+      }
+    }
     camera.position.copy(controls.target).add(offset);
     // Potholes and bumps jolt the body and the camera (see road-jolt.js).
     roadJolt.update(dt, sim.wheels, { enabled: driving, speed: sim.speed });
@@ -2205,9 +2232,11 @@ renderer.setAnimationLoop((time) => {
     const lights = brakeLights.update(dt, pedals.brake, nightMode);
     ownBraking = lights.braking;
     // Tail lamps light the road behind at dusk and night, more when braking.
-    rearGlow.update(sim, light.darkness, lights.intensity / brakeLights.brake);
+    // (None of it from the car hidden in the showroom.)
+    const glowDark = showroom ? 0 : light.darkness;
+    rearGlow.update(sim, glowDark, lights.intensity / brakeLights.brake);
     reversingLamps.update(dt, sim.reversing);
-    reverseGlow.update(sim, light.darkness, reversingLamps.level);
+    reverseGlow.update(sim, glowDark, reversingLamps.level);
     pageData.reversingLamps = String(reversingLamps.level > 0.5);
     interior.update(sim);
     interior.setDaylight(1 - light.darkness);
@@ -2442,7 +2471,10 @@ renderer.setAnimationLoop((time) => {
     dt: driving ? dt : 0,
     // A wet road after dark: the lamps' streaks on it.
     wet: lowBeamsOn && wetWeather() ? rainLevel : 0,
-    own: sim && rig ? { x: sim.x, z: sim.z, heading: sim.heading, brake: ownBraking } : null,
+    own:
+      sim && rig && !showroom
+        ? { x: sim.x, z: sim.z, heading: sim.heading, brake: ownBraking }
+        : null,
     lamps: lowBeamsOn && wetWeather() ? village.lamps(fuelStation.lamps(roadLamps)) : null,
   });
   roadLamps.length = 0;
