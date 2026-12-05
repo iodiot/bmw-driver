@@ -343,6 +343,9 @@ const foxes = setupFoxes(scene);
 const routeSignsView = route ? setupRouteSigns(scene, route) : null;
 // And how far it still is to the route's end, at the top right.
 const routeCard = route ? setupRouteCard(document.body, route) : null;
+// (On a narrow screen it moves down under the top panel and the hint, as
+// the road map does.)
+if (routeCard) keepClear($('.route-card'), [$('.day-bar'), $('.drive-hint')]);
 // The car's tank: it empties as the car drives and fills at a pump, a
 // meter showing the litres and the cost running up meanwhile.
 let fuelTank = new FuelTank(startingLitres()),
@@ -531,7 +534,12 @@ let fovBoost = 0,
   lensWet = 0;
 function applyCameraFov() {
   camera.fov = viewFov(cameraView, camera.aspect) ?? cameraFov;
-  camera.near = cameraView === 'chase' ? 0.05 : 0.02;
+  // From behind nothing comes nearer than the car (the orbit keeps a metre
+  // from its middle), so the near plane stands well out: the depth buffer's
+  // precision goes with it, and at 0.05 m parts a centimetre apart (a lamp
+  // on its housing, a fuel station's signs) flickered from 50 m off. In the
+  // seat or on the bonnet the cabin and bonnet are right by the eye.
+  camera.near = cameraView === 'chase' ? 0.2 : 0.02;
   camera.updateProjectionMatrix();
 }
 // The rear-view mirror renders only from the driver's seat; the door
