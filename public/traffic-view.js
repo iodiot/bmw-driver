@@ -4,6 +4,7 @@ import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeom
 import { roadCenterZ, roadCenterSlope, roadHeight } from './road-profile.js';
 import { tunnelCover, bridgeShade, structureUniforms } from './road-structures.js';
 import { OncomingTraffic, Traffic, rideOver, vehicleTypes } from './traffic.js';
+import { loadTrafficModels } from './traffic-models.js';
 // The part kinds that hold wheels (tyres, recesses and hub caps; rims and
 // spokes).
 const wheelKinds = Object.freeze({ trim: true, metal: true });
@@ -960,8 +961,10 @@ function shadowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-// `oncoming`: how many come the other way (on the route's dual carriageway).
-export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
+// `oncoming`: how many come the other way (on the route's dual carriageway);
+// `models`: whether to load the real cars (traffic-models.js), drawn as
+// made-up ones until they come.
+export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}) {
   // The same traffic for the same road (?road=N), for repeatable pictures.
   const traffic = new Traffic({ count, random: seededRandom(roadSeed || 1, 9) });
   const materials = {
@@ -1054,6 +1057,13 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
     van,
     lorry,
     police,
+    // The real cars' stand-ins till their models load.
+    lanos: (spec) => car(spec, profiles.hatch),
+    logan: (spec) => car(spec, profiles.sedan),
+    octavia: (spec) => car(spec, profiles.sedan),
+    camry: (spec) => car(spec, profiles.sedan),
+    passat: (spec) => car(spec, profiles.sedan),
+    sprinter: van,
   };
   const group = new THREE.Group();
   group.name = 'Traffic';
@@ -1088,11 +1098,11 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
   });
   const projection = new THREE.Matrix4();
   const shadowMeshes = [];
-  // Per type: one instanced mesh per material, with its part kind.
-  const meshes = {};
-  for (const [type, spec] of Object.entries(vehicleTypes)) {
-    const parts = builders[type](spec);
-    meshes[type] = Object.entries(parts)
+  // Per type: one instanced mesh per material, with its part kind (a
+  // livery's parts, 'livery #rrggbb', are painted that colour).
+  // `flatKinds`: the parts that cast its sun shadow.
+  const meshesOf = (type, parts, flatKinds = ['paint', 'trailer', 'glass', 'trim']) =>
+    Object.entries(parts)
       .filter(([, list]) => list.length)
       .map(([kind, list]) => {
         const rolling = kind in wheelKinds;
@@ -1112,7 +1122,11 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
         for (const g of pieces) g.dispose();
         for (const g of list) g.dispose();
         const lamp = ['tail', 'head', 'left', 'right', 'beaconBlue', 'beaconRed'].includes(kind);
-        const material = lamp ? materials.lamp : materials[kind];
+        const material = lamp
+          ? materials.lamp
+          : kind.startsWith('livery')
+            ? materials.paint
+            : materials[kind];
         // How far each vehicle has rolled (m), turning its wheels.
         if (rolling)
           geometry.setAttribute(
@@ -1137,7 +1151,7 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
         mesh.name = `Traffic ${type} ${kind}`;
         group.add(mesh);
         let flat = null;
-        if (['paint', 'trailer', 'glass', 'trim'].includes(kind)) {
+        if (flatKinds.includes(kind)) {
           flat = new THREE.InstancedMesh(geometry, sunShadow, capacity);
           flat.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           flat.count = 0;
@@ -1150,7 +1164,32 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
         }
         return { kind, mesh, flat };
       });
-  }
+  const meshes = {};
+  for (const [type, spec] of Object.entries(vehicleTypes))
+    meshes[type] = meshesOf(type, builders[type](spec));
+  // The real cars, once loaded, in place of their stand-ins (the patrol
+  // car's too).
+  const swap = (type, parts) => {
+    for (const { mesh, flat } of meshes[type]) {
+      group.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.dispose();
+      if (flat) {
+        group.remove(flat);
+        flat.dispose();
+        shadowMeshes.splice(shadowMeshes.indexOf(flat), 1);
+      }
+    }
+    // (Its shadow from the body and glass alone: their trim is finer, and
+    // its shadow lost under theirs.)
+    meshes[type] = meshesOf(type, parts, ['paint', 'glass']);
+  };
+  const loaded = models
+    ? loadTrafficModels().then((cars) => {
+        for (const [type, { parts }] of Object.entries(cars)) if (meshes[type]) swap(type, parts);
+        return Object.keys(cars);
+      })
+    : Promise.resolve([]);
   const shadow = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({
@@ -1409,6 +1448,8 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
     traffic,
     group,
     oncoming: opposite,
+    // Resolves to the real cars' names once they are on the road.
+    loaded,
     reset(x, lateral) {
       traffic.reset(x, lateral);
       opposite?.reset(x);
@@ -1505,6 +1546,8 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
           }
           if (flat) flat.setMatrixAt(index, sunlit ? matrix : hidden);
           if (kind === 'paint') colour.copy(paint.copy(paintOf(v.colour))).multiplyScalar(shade);
+          else if (kind.startsWith('livery'))
+            colour.copy(paintOf(kind.slice(7))).multiplyScalar(shade);
           else if (kind === 'trailer') colour.copy(paintOf(v.trailer)).multiplyScalar(shade);
           else if (kind === 'tail')
             colour.copy(braking ? lit.brake : lamps > 0.5 ? lit.tail : lit.off);
@@ -1582,7 +1625,11 @@ export function setupTraffic(scene, { count, oncoming = 0 } = {}) {
               glareColour.setScalar(1.2 * strength);
               for (const side of [-1, 1]) {
                 const off = side * (v.width / 2 - 0.35);
-                glareAt.set(fx + s * off, 0.68 + (v.type === 'van' ? 0.32 : 0), fz + c * off);
+                glareAt.set(
+                  fx + s * off,
+                  0.68 + (vehicleTypes[v.type].van ? 0.32 : 0),
+                  fz + c * off
+                );
                 glareSize.set(size, size, size);
                 matrix.compose(glareAt, identity, glareSize);
                 glare.setMatrixAt(glares, matrix);

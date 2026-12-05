@@ -77,6 +77,36 @@ Heights: SRTM 30 m (NASA / USGS, public domain), queried through OpenTopoData (h
 
 Adaptation: the route is resampled, its bends unbent into the game's road along one axis and its heights smoothed (see `tools/routes/build.py`); the buildings are reduced to rectangles with a height and kind, and both they and the ponds are placed in the road's frame.
 
+# Traffic cars
+
+Files: `cars/*.glb`, drawn in the traffic by `public/traffic-models.js`.
+
+All under Creative Commons Attribution 4.0 International (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/
+
+- `lanos.glb`: "low-poly Daewoo Lanos" by D_U (https://sketchfab.com/DU1701),
+  https://sketchfab.com/models/537cf27c1f354cd79c4d990759d2da4c
+- `camry.glb`: "Toyota Camry 40" by tnikita (https://sketchfab.com/tnikita),
+  https://sketchfab.com/models/560c174d073f4a10bb153ded41ada8c9
+- `logan.glb`: "Renault Logan 2004" by Denis Petrushin (https://sketchfab.com/goooddenis),
+  https://sketchfab.com/models/e4f9463f6e004b90bb977d12f6375b9c
+- `passat.glb`: "Volkswagen Passat" by I3D (https://sketchfab.com/I3D99),
+  https://sketchfab.com/models/480c0793f02b43d78b0d0c4a0eb6acb6
+- `sprinter.glb`: "Mercedes Benz Sprinter 2006" by Max (https://sketchfab.com/Max-7215),
+  https://sketchfab.com/models/f69de1315bb049c8946d57f6006acd73
+- `police.glb`: "Skoda Octavia Ukrainian Police (optimized)" by Кирило
+  (https://sketchfab.com/lamaramanick),
+  https://sketchfab.com/models/d7d1cdaab500407db0bfdf17892565e8
+
+Adaptation: the files are stripped of their textures, texture coordinates and
+tangents, and their positions, normals and indices stored in fewer bits
+(`tools/strip-glb.mjs`). In the game each is turned, scaled to the real
+car's length and sorted by material into body, glass, trim, chrome and lamps,
+recoloured per car; its wheels are cut out to turn, its tyres may be simplified,
+stray parts and lamp covers are left out, and Ukrainian number plates are added.
+The Octavia is also drawn in plain paint, without the police livery, and with a
+light bar added on the police car's roof.
+
 # Phone copies
 
 `ground/asphalt-1k.jpg`, `ground/asphalt-normal-1k.jpg` and `sky/sky-day-2k.jpg` are

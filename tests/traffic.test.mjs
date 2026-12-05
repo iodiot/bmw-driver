@@ -301,7 +301,13 @@ test('kept on the car’s tail, the patrol car pulls it over', () => {
   const traffic = new Traffic({ random });
   traffic.reset(0, roadLanes[0]);
   const player = { x: 0, lat: roadLanes[0], speed: 9 };
+  // (Room behind in its lane for the patrol car, whatever the traffic.)
+  for (let i = traffic.vehicles.length - 1; i >= 0; i--) {
+    const o = traffic.vehicles[i];
+    if (o.x < 0 && Math.abs(o.lat - player.lat) < 2.5) traffic.vehicles.splice(i, 1);
+  }
   const police = traffic.callPolice(player);
+  assert.ok(police, 'called');
   let caughtAt = null;
   for (let t = 0; t < 90 && !caughtAt; t += 0.1) {
     player.x += player.speed * 0.1;

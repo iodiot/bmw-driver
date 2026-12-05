@@ -44,7 +44,7 @@ export const vehicleTypes = Object.freeze({
     width: 1.79,
     speed: [28, 36],
     lanes: fit([0, 1, 2]),
-    weight: 4,
+    weight: 1,
     lorry: false,
   },
   sedan: {
@@ -52,7 +52,7 @@ export const vehicleTypes = Object.freeze({
     width: 1.83,
     speed: [30, 38],
     lanes: fit([0, 1, 2]),
-    weight: 4,
+    weight: 1,
     lorry: false,
   },
   suv: {
@@ -60,7 +60,7 @@ export const vehicleTypes = Object.freeze({
     width: 1.88,
     speed: [28, 35],
     lanes: fit([0, 1, 2]),
-    weight: 3,
+    weight: 2.5,
     lorry: false,
   },
   // An estate, a people carrier and a double-cab pickup with its bed
@@ -70,7 +70,7 @@ export const vehicleTypes = Object.freeze({
     width: 1.84,
     speed: [29, 37],
     lanes: fit([0, 1, 2]),
-    weight: 2,
+    weight: 1,
     lorry: false,
   },
   minivan: {
@@ -89,7 +89,66 @@ export const vehicleTypes = Object.freeze({
     weight: 1,
     lorry: false,
   },
-  van: { length: 5.93, width: 2.0, speed: [25, 30], lanes: fit([1, 2]), weight: 2, lorry: false },
+  van: {
+    length: 5.93,
+    width: 2.0,
+    speed: [25, 30],
+    lanes: fit([1, 2]),
+    weight: 0.5,
+    lorry: false,
+    van: true,
+  },
+  // Real cars, as common here as any (models in traffic-models.js; until
+  // they load, and on phones, drawn as the made-up ones).
+  lanos: {
+    length: 4.24,
+    width: 1.68,
+    speed: [27, 34],
+    lanes: fit([0, 1, 2]),
+    weight: 2.5,
+    lorry: false,
+  },
+  logan: {
+    length: 4.25,
+    width: 1.74,
+    speed: [27, 34],
+    lanes: fit([0, 1, 2]),
+    weight: 2.5,
+    lorry: false,
+  },
+  octavia: {
+    length: 4.57,
+    width: 1.77,
+    speed: [30, 38],
+    lanes: fit([0, 1, 2]),
+    weight: 1.5,
+    lorry: false,
+  },
+  camry: {
+    length: 4.82,
+    width: 1.82,
+    speed: [30, 38],
+    lanes: fit([0, 1, 2]),
+    weight: 1.5,
+    lorry: false,
+  },
+  passat: {
+    length: 4.7,
+    width: 1.74,
+    speed: [29, 37],
+    lanes: fit([0, 1, 2]),
+    weight: 1.5,
+    lorry: false,
+  },
+  sprinter: {
+    length: 5.24,
+    width: 1.99,
+    speed: [25, 31],
+    lanes: fit([1, 2]),
+    weight: 1.5,
+    lorry: false,
+    van: true,
+  },
   lorry: {
     length: 16.5,
     width: 2.55,
@@ -120,6 +179,12 @@ export const vehicleHeights = Object.freeze({
   van: 2.45,
   lorry: 3.95,
   police: 1.62,
+  lanos: 1.43,
+  logan: 1.53,
+  octavia: 1.46,
+  camry: 1.47,
+  passat: 1.46,
+  sprinter: 2.43,
 });
 
 // How much of a set of points (x, y, z) lies in the traffic's sun shadow,
@@ -292,11 +357,11 @@ export class Traffic {
       at
     ))
       this.keepParked(`fuel ${o}`, true, stationParking(o + at), ({ pick: choice }) => {
-        const kinds = ['hatch', 'sedan', 'suv', 'sedan', 'wagon', 'minivan', 'pickup', 'van'];
+        const kinds = ['lanos', 'logan', 'suv', 'octavia', 'camry', 'passat', 'pickup', 'sprinter'];
         const type = kinds[Math.floor(choice * kinds.length)];
         return {
           type,
-          colour: pick(type === 'van' ? vanPaints : paints, () => (choice * 997) % 1),
+          colour: pick(vehicleTypes[type].van ? vanPaints : paints, () => (choice * 997) % 1),
           police: null,
         };
       });
@@ -458,7 +523,7 @@ export class Traffic {
       this.random
     );
     const spec = vehicleTypes[type];
-    const canHurry = !spec.lorry && !['van', 'minivan'].includes(type);
+    const canHurry = !spec.lorry && !spec.van && type !== 'minivan';
     const lane = spec.lanes[Math.floor(this.random() * spec.lanes.length)];
     // Lorries keep to the right lane, mostly; one in a hurry to the left.
     const index =
@@ -511,7 +576,7 @@ export class Traffic {
       speeder,
       colour: spec.lorry
         ? pick(cabPaints, this.random)
-        : pick(type === 'van' ? vanPaints : paints, this.random),
+        : pick(spec.van ? vanPaints : paints, this.random),
       trailer: spec.lorry ? pick(trailerPaints, this.random) : null,
     };
     this.vehicles.push(vehicle);
@@ -964,7 +1029,7 @@ export class OncomingTraffic {
       oncoming: true,
       colour: spec.lorry
         ? pick(cabPaints, this.random)
-        : pick(type === 'van' ? vanPaints : paints, this.random),
+        : pick(spec.van ? vanPaints : paints, this.random),
       trailer: spec.lorry ? pick(trailerPaints, this.random) : null,
     };
     this.vehicles.push(vehicle);

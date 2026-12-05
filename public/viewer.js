@@ -331,6 +331,9 @@ const trafficView = setupTraffic(scene, {
     count: laneCount * (lowPower ? 3 : 4),
     // The other way, on the route's dual carriageway.
     oncoming: Math.round(laneCount * (lowPower ? 2 : 3.5)),
+    // The real cars' models (some 10 MB) not on phones; ?models=0 leaves
+    // them out anywhere.
+    models: !lowPower && new URLSearchParams(location.search).get('models') !== '0',
   }),
   traffic = trafficView.traffic;
 // Timed runs and speed cameras, announced in short notices.

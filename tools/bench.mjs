@@ -202,7 +202,10 @@ const percentile = (values, p) => {
 async function run(browser, scene, flat, url) {
   const query = scene.query + (flat ? '&fps=0' : '');
   const hash = scene.stored ? `#stored=${encodeURIComponent(JSON.stringify(scene.stored))}` : '';
-  await browser.send('Page.navigate', { url: `${url}?${query}${hash}` });
+  // (The url may carry options of its own: ?models=0 for the base, say.)
+  await browser.send('Page.navigate', {
+    url: `${url}${url.includes('?') ? '&' : '?'}${query}${hash}`,
+  });
   const begun = Date.now();
   let loadS = NaN;
   while (Date.now() - begun < 90000) {
