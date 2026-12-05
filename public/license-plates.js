@@ -20,7 +20,30 @@ const glyphHeight = 64,
   stroke = 11,
   advance = 7.5,
   groupGap = 22;
-const glyphWidths = { A: 47, P: 42, C: 46, X: 46, E: 40, 0: 45, 1: 27, 6: 45, 8: 45 };
+const glyphWidths = {
+  A: 47,
+  B: 44,
+  C: 46,
+  E: 40,
+  H: 46,
+  I: 11,
+  K: 46,
+  M: 54,
+  O: 47,
+  P: 42,
+  T: 44,
+  X: 46,
+  0: 45,
+  1: 27,
+  2: 44,
+  3: 43,
+  4: 46,
+  5: 43,
+  6: 45,
+  7: 42,
+  8: 45,
+  9: 45,
+};
 // Rounded letters use a superellipse: rounder than a stadium, squarer than an
 // ellipse, matching the plate typeface.
 const roundness = 2.6;
@@ -38,6 +61,35 @@ function superellipse(ctx, cx, cy, a, b, from, to, move = true) {
   }
 }
 
+// A bowl from the stem at x out to x + width, between rows top and bottom.
+function bowl(ctx, x, top, bottom, width, sw) {
+  const b = (bottom - top - sw) / 2,
+    a = Math.min((bottom - top) / 2, width * 0.45) - sw / 2,
+    cx = x + width - sw / 2 - a;
+  ctx.beginPath();
+  ctx.moveTo(x + sw / 2, top + sw / 2);
+  ctx.lineTo(cx, top + sw / 2);
+  superellipse(ctx, cx, (top + bottom) / 2, a, b, -Math.PI / 2, Math.PI / 2, false);
+  ctx.lineTo(x + sw / 2, bottom - sw / 2);
+  ctx.stroke();
+}
+// A straight stroke `sw` wide (its ends cut by the glyph's box, see clipped).
+function diagonal(ctx, x0, y0, x1, y1, sw) {
+  ctx.beginPath();
+  ctx.lineWidth = sw;
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+}
+// Draws inside the glyph's box only, so slanted strokes end square with it.
+function clipped(ctx, x, y, w, h, draw) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  draw();
+  ctx.restore();
+}
 function glyph(ctx, ch, x, y, w, h, sw) {
   ctx.beginPath();
   ctx.lineWidth = sw;
@@ -146,6 +198,114 @@ function glyph(ctx, ch, x, y, w, h, sw) {
     ctx.moveTo(x + sw / 2, y + h / 2);
     ctx.lineTo(x + sw / 2, cy);
     ctx.stroke();
+  } else if (ch === 'B') {
+    // A stem with two bowls, the upper one a little narrower.
+    ctx.fillRect(x, y, sw, h);
+    bowl(ctx, x, y, y + h * 0.5 + sw / 2, w * 0.9, sw);
+    bowl(ctx, x, y + h * 0.5 - sw / 2, y + h, w, sw);
+  } else if (ch === 'H') {
+    ctx.fillRect(x, y, sw, h);
+    ctx.fillRect(x + w - sw, y, sw, h);
+    ctx.fillRect(x, y + (h - sw) / 2, w, sw);
+  } else if (ch === 'I') {
+    ctx.fillRect(x, y, sw, h);
+  } else if (ch === 'T') {
+    ctx.fillRect(x, y, w, sw);
+    ctx.fillRect(x + (w - sw) / 2, y, sw, h);
+  } else if (ch === 'O') {
+    superellipse(ctx, x + w / 2, y + h / 2, (w - sw) / 2, (h - sw) / 2, 0, 2 * Math.PI);
+    ctx.closePath();
+    ctx.stroke();
+  } else if (ch === 'K') {
+    // A stem, an arm up from its middle and a leg down from the arm.
+    ctx.fillRect(x, y, sw, h);
+    clipped(ctx, x, y, w, h, () => {
+      diagonal(ctx, x + sw * 0.5, y + h * 0.66, x + w + sw * 0.3, y - sw * 0.35, sw * 1.05);
+      diagonal(ctx, x + w * 0.32, y + h * 0.4, x + w + sw * 0.25, y + h + sw * 0.35, sw * 1.1);
+    });
+  } else if (ch === 'M') {
+    // Upright sides, the middle meeting two thirds of the way down.
+    ctx.fillRect(x, y, sw, h);
+    ctx.fillRect(x + w - sw, y, sw, h);
+    clipped(ctx, x, y, w, h, () => {
+      diagonal(ctx, x + sw * 0.4, y - sw * 0.2, x + w / 2, y + h * 0.68, sw);
+      diagonal(ctx, x + w - sw * 0.4, y - sw * 0.2, x + w / 2, y + h * 0.68, sw);
+    });
+  } else if (ch === '2') {
+    // An arch over a diagonal to the foot.
+    const r = h * 0.29;
+    superellipse(
+      ctx,
+      x + w / 2,
+      y + r,
+      (w - sw) / 2,
+      r - sw / 2,
+      Math.PI - 0.15,
+      2 * Math.PI + 0.55
+    );
+    ctx.lineTo(x + sw * 0.55, y + h - sw * 0.6);
+    ctx.stroke();
+    ctx.fillRect(x, y + h - sw, w, sw);
+  } else if (ch === '3') {
+    // Two bowls open on the left, the lower one larger.
+    const upper = h * 0.5;
+    superellipse(
+      ctx,
+      x + w / 2 + 1,
+      y + upper / 2,
+      (w * 0.9 - sw) / 2,
+      (upper - sw / 2) / 2,
+      Math.PI + 0.6,
+      2.5 * Math.PI
+    );
+    ctx.stroke();
+    ctx.beginPath();
+    const lower = h - upper + sw / 2;
+    superellipse(
+      ctx,
+      x + w / 2,
+      y + h - lower / 2,
+      (w - sw) / 2,
+      (lower - sw) / 2,
+      -Math.PI / 2,
+      Math.PI - 0.6
+    );
+    ctx.stroke();
+  } else if (ch === '4') {
+    // An upright, a diagonal up to its top and a bar across.
+    const stem = x + w * 0.66;
+    ctx.fillRect(stem, y, sw, h);
+    clipped(ctx, x, y, w, h, () =>
+      diagonal(ctx, stem + sw * 0.6, y - sw * 0.2, x + sw * 0.1, y + h * 0.72, sw * 1.05)
+    );
+    ctx.fillRect(x, y + h * 0.66, w, sw);
+  } else if (ch === '5') {
+    // A flag and a short upright over an open bowl.
+    ctx.fillRect(x + sw * 0.3, y, w - sw * 0.3, sw);
+    ctx.fillRect(x + sw * 0.3, y, sw, h * 0.47);
+    const bowlH = h * 0.62;
+    superellipse(
+      ctx,
+      x + w / 2,
+      y + h - bowlH / 2,
+      (w - sw) / 2,
+      (bowlH - sw) / 2,
+      Math.PI + 1.05,
+      3 * Math.PI - 0.55
+    );
+    ctx.stroke();
+  } else if (ch === '7') {
+    ctx.fillRect(x, y, w, sw);
+    clipped(ctx, x, y, w, h, () =>
+      diagonal(ctx, x + w - sw * 0.55, y + sw * 0.5, x + w * 0.22, y + h + sw, sw * 1.1)
+    );
+  } else if (ch === '9') {
+    // A six turned upside down.
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.rotate(Math.PI);
+    glyph(ctx, '6', -w / 2, -h / 2, w, h, sw);
+    ctx.restore();
   } else if (ch === '1') {
     // Upright stem with a long diagonal flag and no foot.
     const stem = x + w - sw;
@@ -244,17 +404,25 @@ export function drawUkrainianPlate(ctx, text = ukrainianPlate.text, scale = 4) {
     return;
   }
   const { glyphs, width } = plateLayout(text);
+  // (Wide letters together, as in "KM", are narrowed a little to keep a
+  // margin at the end.)
   const fieldLeft = band.x + band.w,
-    left = fieldLeft + (W - 2.4 - fieldLeft - width) / 2,
+    room = W - 2.4 - fieldLeft - 24,
+    narrow = Math.min(1, room / width),
+    left = fieldLeft + (W - 2.4 - fieldLeft - width * narrow) / 2,
     top = (H - glyphHeight) / 2;
+  ctx.save();
+  ctx.translate(left, 0);
+  ctx.scale(narrow, 1);
   for (const [dx, dy, color] of [
     [0.6, 0.8, '#0000002a'],
     [-0.3, -0.4, '#ffffffa0'],
     [0, 0, '#141518'],
   ]) {
     ctx.fillStyle = ctx.strokeStyle = color;
-    for (const g of glyphs) glyph(ctx, g.ch, left + g.x + dx, top + dy, g.w, glyphHeight, stroke);
+    for (const g of glyphs) glyph(ctx, g.ch, g.x + dx, top + dy, g.w, glyphHeight, stroke);
   }
+  ctx.restore();
   ctx.restore();
 }
 
@@ -279,10 +447,14 @@ export function drawPlateRelief(ctx, text = ukrainianPlate.text, scale = 4) {
     return;
   }
   const { glyphs, width } = plateLayout(text);
+  // (Narrowed as the plate's face is, see drawUkrainianPlate.)
   const fieldLeft = 2.4 + 47,
-    left = fieldLeft + (W - 2.4 - fieldLeft - width) / 2,
+    narrow = Math.min(1, (W - 2.4 - fieldLeft - 24) / width),
+    left = fieldLeft + (W - 2.4 - fieldLeft - width * narrow) / 2,
     top = (H - glyphHeight) / 2;
-  for (const g of glyphs) glyph(ctx, g.ch, left + g.x, top, g.w, glyphHeight, stroke);
+  ctx.translate(left, 0);
+  ctx.scale(narrow, 1);
+  for (const g of glyphs) glyph(ctx, g.ch, g.x, top, g.w, glyphHeight, stroke);
   ctx.restore();
 }
 

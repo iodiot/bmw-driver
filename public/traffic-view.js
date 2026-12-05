@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawUkrainianPlate } from './license-plates.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { roadCenterZ, roadCenterSlope, roadHeight } from './road-profile.js';
 import { tunnelCover, bridgeShade, structureUniforms } from './road-structures.js';
@@ -116,10 +117,11 @@ function faceAt(outline, y, dir = 1) {
   }
   return best ?? { x: 0, lean: 0 };
 }
-// A number plate at x, height y, facing forward (+1) or back: 520 × 112 mm
-// drawn a fifth larger, to read as the car's own does beside them.
+// A number plate at x, height y, facing forward (+1) or back: 520 × 112 mm,
+// the size of the car's own. (Drawn a fifth larger, with its small letters,
+// it looked out of proportion on the cars.)
 const plateAt = (x, y, facing) => {
-  const g = new THREE.PlaneGeometry(0.52 * 1.2, 0.112 * 1.2);
+  const g = new THREE.PlaneGeometry(0.52, 0.112);
   g.rotateY((facing * Math.PI) / 2);
   g.translate(x + facing * 0.075, y, 0);
   return g;
@@ -407,12 +409,36 @@ function car({ length: L, width: W }, profile) {
     parts.tail.push(
       leaning(0.03, 0.12, 0.4, tx - 0.008, lampY.tail, side * (W / 2 - 0.38), -tailFace.lean)
     );
+    // Each in a dark housing a little larger than its lens, and wrapping
+    // round the corner onto the side.
+    parts.trim.push(
+      leaning(0.02, 0.16, 0.46, tx - 0.002, lampY.tail, side * (W / 2 - 0.38), -tailFace.lean)
+    );
+    parts.tail.push(
+      box(0.16, 0.1, 0.02, tx + 0.11, lampY.tail, side * (sideAt(lampY.tail) - 0.004))
+    );
     // The indicators: at the lamps' outer ends.
     const lamps = side < 0 ? parts.left : parts.right;
     const iz = side * (W / 2 - 0.15);
     lamps.push(leaning(0.03, 0.06, 0.07, tx - 0.004, lampY.tail - 0.005, iz, -tailFace.lean));
     lamps.push(leaning(0.03, 0.05, 0.07, hx - 0.01, lampY.head, iz, headFace.lean));
+    // Twin tailpipes under the rear bumper.
+    const pipe = new THREE.CylinderGeometry(0.035, 0.035, 0.1, 10);
+    pipe.rotateZ(Math.PI / 2);
+    pipe.translate(face(0.36, -1).x + 0.055, 0.33, side * 0.36);
+    pipe.deleteAttribute('uv');
+    parts.metal.push(pipe);
   }
+  // The rear: a black lower bumper across it, the plate in a dark recess and
+  // a small badge between the lamps.
+  const valance = face(0.4, -1);
+  parts.trim.push(leaning(0.04, 0.17, W * 0.86, valance.x + 0.012, 0.41, 0, -valance.lean));
+  const plateFace = face(rearPlateY, -1);
+  parts.trim.push(leaning(0.016, 0.15, 0.58, plateFace.x + 0.06, rearPlateY, 0, -plateFace.lean));
+  parts.metal.push(leaning(0.012, 0.035, 0.1, tx - 0.004, lampY.tail + 0.03, 0, -tailFace.lean));
+  // The boot lid's shut line above the lamps.
+  const lid = face(lampY.tail + 0.1, -1);
+  parts.trim.push(leaning(0.006, 0.008, W * 0.62, lid.x - 0.002, lampY.tail + 0.1, 0, -lid.lean));
   return shapePlan(parts, L, W, profile.plan);
 }
 const profiles = {
@@ -772,8 +798,11 @@ export function randomPlate(random = Math.random) {
 }
 function plateAtlas() {
   if (typeof document === 'undefined') return null;
-  const w = 260,
-    h = 56;
+  // Drawn as the car's own plate is (see license-plates.js), with the same
+  // characters, at 0.75 px a millimetre.
+  const scale = 0.75,
+    w = 520 * scale,
+    h = 112 * scale;
   const canvas = document.createElement('canvas');
   canvas.width = w * plateGrid;
   canvas.height = h * plateGrid;
@@ -781,36 +810,16 @@ function plateAtlas() {
   let seed = 20251;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < plateGrid * plateGrid; i++) {
-    const x = (i % plateGrid) * w,
-      y = Math.floor(i / plateGrid) * h;
-    g.fillStyle = '#2b2f33';
-    g.fillRect(x, y, w, h);
-    g.fillStyle = '#f3f4f4';
-    g.beginPath();
-    g.roundRect(x + 1.5, y + 1.5, w - 3, h - 3, 3);
-    g.fill();
-    g.fillStyle = '#2a76d6';
-    g.fillRect(x + 1.5, y + 1.5, 23, h - 3);
-    g.fillStyle = '#1f5fbf';
-    g.fillRect(x + 6, y + 8, 14, 5);
-    g.fillStyle = '#f5cd1c';
-    g.fillRect(x + 6, y + 13, 14, 5);
-    g.fillStyle = '#ffffff';
-    g.font = '700 10px Arial, sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'alphabetic';
-    g.fillText('UA', x + 13, y + h - 9);
-    g.fillStyle = '#141518';
-    g.font = '700 38px "Arial Narrow", "DIN Condensed", "Roboto Condensed", Arial, sans-serif';
-    g.textBaseline = 'middle';
-    g.fillText(randomPlate(random), x + 24 + (w - 28) / 2, y + h / 2 + 2, w - 34);
+    g.save();
+    g.translate((i % plateGrid) * w, Math.floor(i / plateGrid) * h);
+    drawUkrainianPlate(g, randomPlate(random), scale);
+    g.restore();
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   return texture;
 }
-
 function shadowTexture() {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
