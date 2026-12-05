@@ -365,16 +365,34 @@ function station() {
   for (let a = -apronAlong; a < apronAlong; a += 2)
     ground.box(2, 0.005, apronDepth - back, a + 1, 0, (back + apronDepth) / 2, 0x9a9ea2);
   const half = forecourtWay.width / 2;
+  // Either side, down to the curving ways on and off: its edge follows the
+  // way's curve metre by metre (laid in strips, each square-ended, its edge
+  // went down in steps), out round the barrier along the way off.
+  const clear = (u) => {
+    let out = half + 0.35;
+    for (const [p, q] of wayBarriers) {
+      const t = Math.min(
+        Math.max(0, Math.min(1, (u - (p - 3)) / 2)),
+        Math.max(0, Math.min(1, (q + 3 - u) / 2))
+      );
+      out += (wayBarrierOut + 0.4 - half - 0.35) * t * t * (3 - 2 * t);
+    }
+    return Math.min(back, wayDepth(u) + out);
+  };
+  const apron = [];
   for (const side of [-1, 1])
     for (let a = length / 2; a < apronAlong; a += 1) {
-      const u = side * (a + 0.5);
-      const barred = wayBarriers.some(([p, q]) => u > p - 1 && u < q + 1);
-      const near =
-        Math.max(wayDepth(u - 0.5), wayDepth(u + 0.5)) +
-        (barred ? wayBarrierOut + 0.4 : half + 0.35);
-      if (near < back - 0.5)
-        ground.box(1.02, 0.005, back - near, u, 0, (near + back) / 2, 0x9a9ea2);
+      const [u0, u1] = side > 0 ? [a, a + 1] : [-a - 1, -a];
+      const [n0, n1] = [clear(u0), clear(u1)];
+      if (n0 > back - 0.3 && n1 > back - 0.3) continue;
+      // (Two triangles facing up, as the way's asphalt is laid.)
+      apron.push(u0, 0.005, n0, u0, 0.005, back, u1, 0.005, back);
+      apron.push(u0, 0.005, n0, u1, 0.005, back, u1, 0.005, n1);
     }
+  const apronEdges = new THREE.BufferGeometry();
+  apronEdges.setAttribute('position', new THREE.Float32BufferAttribute(apron, 3));
+  apronEdges.computeVertexNormals();
+  ground.add(apronEdges, 0x9a9ea2);
   // The way on from the service lane and off again, where it runs off the
   // forecourt: asphalt along its curve from the lane's edge, a kerb along
   // each side, and a steel barrier along the outside of the way off, so the
@@ -387,7 +405,10 @@ function station() {
   for (const [a0, a1] of stretches)
     for (let a = a0; a < a1; a += 1) {
       const b = Math.min(a + 1, a1);
-      const edges = (u) => [Math.max(0.05, wayDepth(u) - half), wayDepth(u) + half];
+      // (Its inner edge reaches 0.45 m into the service lane, over the lane's
+      // edge line and its gravelly edge: begun at the edge, a strip of
+      // gravel showed between the lane and the way.)
+      const edges = (u) => [Math.max(-0.45, wayDepth(u) - half), wayDepth(u) + half];
       const [p0, q0] = edges(a),
         [p1, q1] = edges(b);
       if (q0 < 0.4 && q1 < 0.4) continue;
@@ -422,7 +443,6 @@ function station() {
   const way = new THREE.BufferGeometry();
   way.setAttribute('position', new THREE.Float32BufferAttribute(strip, 3));
   way.computeVertexNormals();
-  ground.add(way, 0x55595f);
   for (const [a, b] of wayBarriers)
     for (let u = a; u < b; u += 2) {
       const z = wayDepth(u + 1) + wayBarrierOut,
@@ -586,6 +606,24 @@ function station() {
   forecourt.receiveShadow = true;
   forecourt.userData.noShadow = true;
   group.add(forecourt);
+  // The ways on and off: asphalt the road's shade, without the concrete's
+  // panel joints (it was lighter and bluer than the lane it leaves, and
+  // jointed as if paved in slabs).
+  const wayMesh = new THREE.Mesh(
+    way,
+    new THREE.MeshStandardMaterial({
+      name: 'Fuel station way',
+      color: 0x4a4b4d,
+      roughness: 0.92,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -4,
+    })
+  );
+  wayMesh.name = 'Fuel station way';
+  wayMesh.receiveShadow = true;
+  wayMesh.userData.noShadow = true;
+  group.add(wayMesh);
   // The canopy: white, its fascia green with the brand on both long sides,
   // its underside lit at night.
   const fasciaMap = fasciaTexture();
