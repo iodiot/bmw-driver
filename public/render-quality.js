@@ -70,3 +70,32 @@ export class RenderQuality {
     return this.ratio;
   }
 }
+
+// Frame pacing: draws no more than `cap` frames a second (0: every refresh),
+// whatever the screen's rate: on a 120 Hz screen every other refresh, an even
+// pace for half the work. Refreshes come a little early or late, so within
+// `slack` ms is on time; after a stall it carries on from then rather than
+// catching up in a burst.
+export class FramePacer {
+  constructor(cap = 60, slack = 2) {
+    this.cap = cap;
+    this.slack = slack;
+    this.next = -Infinity;
+  }
+  // Whether to draw at this refresh (`time` in ms, as requestAnimationFrame
+  // gives it).
+  ready(time) {
+    if (!(this.cap > 0)) return true;
+    if (time < this.next - this.slack) return false;
+    const budget = 1000 / this.cap;
+    // Each frame's turn a fixed step after the last's, so the rate holds
+    // even when the screen's refreshes do not divide it (144 Hz); a whole
+    // frame or more behind (a stall), it starts again from now; and never
+    // more than a frame ahead of now, or a screen a touch faster than 60 Hz
+    // (60.05) would drop a frame every few seconds.
+    this.next += budget;
+    if (this.next < time) this.next = time + budget - this.slack;
+    this.next = Math.min(this.next, time + budget);
+    return true;
+  }
+}

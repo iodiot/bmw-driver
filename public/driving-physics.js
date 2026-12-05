@@ -19,6 +19,38 @@ export const suspensionSpecifications = Object.freeze({
 // Reverse gear: up to 25 km/h, pulling away at about 3 m/s²; selected by
 // pressing the brake again at a standstill, or holding it this long.
 export const reverseGear = Object.freeze({ topSpeed: 25 / 3.6, acceleration: 3.2, engage: 0.25 });
+// Steering by keys: a key turns the wheel in over `rise` s (more slowly the
+// faster the car goes, as a driver does at speed) and lets it back to the
+// middle over `back` s. Snapped straight to full lock, a tap at motorway
+// pace jerked the car across a lane. DSC off quickens it, for throwing the
+// car into a slide.
+export const keySteering = Object.freeze({
+  rise: [0.1, 0.42],
+  back: [0.08, 0.24],
+  slow: 8,
+  fast: 40,
+  dscOff: 0.6,
+});
+// Where the wheel is turned by keys now (-1 right … 1 left), moved by dt
+// toward `want` at the speed's pace.
+export function stepKeySteer(at, want, dt, speed, dscOff = false) {
+  const t = Math.min(
+    1,
+    Math.max(0, (Math.abs(speed) - keySteering.slow) / (keySteering.fast - keySteering.slow))
+  );
+  const ease = t * t * (3 - 2 * t);
+  const quick = dscOff ? keySteering.dscOff : 1;
+  const rise = (keySteering.rise[0] + (keySteering.rise[1] - keySteering.rise[0]) * ease) * quick,
+    back = keySteering.back[0] + (keySteering.back[1] - keySteering.back[0]) * ease;
+  // Toward the middle (let go, or the other way) at the quicker rate.
+  const returning = want === 0 || Math.sign(want) !== Math.sign(at);
+  const rate = dt / (returning && at !== 0 ? back : rise);
+  if (returning && at !== 0) {
+    const next = at - Math.sign(at) * rate;
+    return Math.sign(next) === Math.sign(at) ? next : 0;
+  }
+  return Math.abs(want - at) <= rate ? want : at + Math.sign(want - at) * rate;
+}
 export const wheelLayout = [
   { name: 'Steering_Left', x: 1.482, z: 0.8135, r: 0.34675 },
   { name: 'Steering_Right', x: 1.482, z: -0.8135, r: 0.34675 },
@@ -52,6 +84,7 @@ export class DrivingSimulation {
       heading: 0,
       speed,
       steer: 0,
+      keySteer: 0,
       roll: 0,
       rollVelocity: 0,
       pitch: 0,
@@ -272,7 +305,7 @@ export class DrivingSimulation {
     const steerTarget =
       Number.isFinite(input.steerAxis) && input.steerAxis !== 0
         ? clamp(input.steerAxis, -1, 1) * lock
-        : ((input.left ? 1 : 0) - (input.right ? 1 : 0)) * lock;
+        : this.keysSteer(dt, input) * lock;
     this.steer += (steerTarget - this.steer) * (1 - Math.exp(-6.5 * dt));
     this.yawRate = (-this.speed * Math.tan(this.steer)) / this.wheelbase;
     this.lateralVelocity *= Math.exp(-8 * dt);
@@ -302,6 +335,13 @@ export class DrivingSimulation {
       this.collideWithGuardrails(dt);
       this.speed = this.speed === -backward ? backward : 0;
     }
+  }
+  // The keys' share of the lock, eased in and out (see keySteering); held
+  // at the middle while a stick, the touch wheel or lane keeping steers.
+  keysSteer(dt, input) {
+    const want = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    this.keySteer = stepKeySteer(this.keySteer, want, dt, this.speed, this.dscOff);
+    return this.keySteer;
   }
   driveForward(dt, input, raining) {
     const previousSpeed = this.speed;
@@ -336,11 +376,16 @@ export class DrivingSimulation {
     );
     // A stick or the touch wheel gives `steerAxis` (-1 right … 1 left), a
     // share of the same lock.
+    if (
+      Number.isFinite(input.steerAngle) ||
+      (Number.isFinite(input.steerAxis) && input.steerAxis !== 0)
+    )
+      this.keySteer = 0;
     const steerTarget = Number.isFinite(input.steerAngle)
       ? clamp(input.steerAngle, -assistLimit, assistLimit)
       : Number.isFinite(input.steerAxis) && input.steerAxis !== 0
         ? clamp(input.steerAxis, -1, 1) * limit
-        : ((input.left ? 1 : 0) - (input.right ? 1 : 0)) * limit;
+        : this.keysSteer(dt, input) * limit;
     this.steer += (steerTarget - this.steer) * (1 - Math.exp(-6.5 * dt));
     this.readSurface();
     const tyres = this.tyres.step(dt, this, input, raining, acceleration);

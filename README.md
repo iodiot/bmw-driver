@@ -36,7 +36,11 @@ Open http://127.0.0.1:52259/. Use `npm start -- --port 0` for any free port.
 npm test               # unit tests (node:test)
 npm run build          # static site in dist/
 npm run format:check   # Prettier
+npm run bench -- --label before    # performance, with npm start running
+npm run bench -- --compare before after
 ```
+
+`npm run bench` drives four fixed scenes (day, night, rainy night, cockpit) in headless Chrome and saves frame times, JavaScript time per frame and draw calls to `bench/<label>.json`; `--compare` lists two runs side by side.
 
 `npm run build` writes the deployable site to `dist/`, including the `zp/` link page. To rebuild the route data from `tools/route-n08/`, run `python3 tools/routes/build.py n08`.
 
@@ -50,7 +54,7 @@ npm run format:check   # Prettier
 - **R**: restart. **Esc**: pause.
 - Touch and gamepad are supported.
 
-URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?fuel=40` (litres at the start), `?post=0` (no post-processing), `?paused=1`.
+URL options: `?at=1900` (start position in metres), `?time=22` (hour), `?weather=rain|storm|fog`, `?season=winter`, `?fuel=40` (litres at the start), `?post=0` (no post-processing), `?fps=0` (no 60 FPS cap; `?fps=30` sets another), `?paused=1`.
 
 ## Layout
 

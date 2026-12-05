@@ -109,7 +109,7 @@ export function setupHeadlights(rig) {
     update,
     // Switching the lamps' lights in and out changes every lit material's
     // program; both versions are compiled while the scene loads (see
-    // warmNightPrograms in viewer.js), so the switch at dusk or in the tunnel
+    // warmLampPrograms in viewer.js), so the switch at dusk or in the tunnel
     // only swaps programs.
     get lit() {
       return projectors[0].intensity > 0;

@@ -84,6 +84,34 @@ export function laneKeepingSteer(simulation, lane, gains = laneKeepingGains) {
   );
 }
 
+// A lane change as a path: from one lateral offset to another along the
+// road, eased in and out (the smooth "minimum jerk" curve), over the
+// distance the car covers in the time a lane's width takes at `lateral`
+// m/s² at the most. Steering straight at the next lane's centre, the wheel
+// went to its limit at once and the car darted across.
+export const laneChange = Object.freeze({ lateral: 1.6, hurried: 3, shortest: 25 });
+const minimumJerk = (u) => u * u * u * (10 + u * (-15 + 6 * u));
+export class LaneShift {
+  // From `from` to `to` (lateral offsets), starting at x, at `speed` m/s.
+  constructor(from, to, x, speed, { hurried = false } = {}) {
+    this.from = from;
+    this.to = to;
+    this.x = x;
+    // The curve's sideways acceleration peaks at 5.77·d/T².
+    const width = Math.abs(to - from),
+      lateral = hurried ? laneChange.hurried : laneChange.lateral;
+    const time = Math.sqrt((5.77 * Math.max(width, 0.1)) / lateral);
+    this.length = Math.max(laneChange.shortest, Math.abs(speed) * time);
+  }
+  at(x) {
+    const u = Math.min(1, Math.max(0, (x - this.x) / this.length));
+    return this.from + (this.to - this.from) * minimumJerk(u);
+  }
+  done(x) {
+    return x >= this.x + this.length;
+  }
+}
+
 // Speed for the speed bumps ahead: over each full-width bump at `over` m/s
 // (50 km/h), slowing at `braking` m/s² before it, as a driver would.
 export function bumpSpeed(x, { over = 13.9, braking = 2.2 } = {}) {

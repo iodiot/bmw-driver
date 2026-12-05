@@ -46,7 +46,7 @@ import { setupToasts } from './toasts.js';
 import { clipLengths, setupClipRecorder, setupCaptureMenu, savePhoto } from './clip-recorder.js';
 import { setupGrassBlades } from './grass-blades.js';
 import { setupBrakes } from './brakes.js';
-import { RenderQuality } from './render-quality.js';
+import { RenderQuality, FramePacer } from './render-quality.js';
 import { setupInstruments } from './instruments.js';
 import { setupSuspensionDisplay } from './suspension-display.js';
 import { GearShiftShake } from './shift-shake.js';
@@ -65,6 +65,7 @@ import { setupWeatherPicker } from './weather-picker.js';
 import { graphicsPresets, loadSettings, nextGraphics, saveSettings } from './settings.js';
 import {
   laneKeepingSteer,
+  LaneShift,
   nearestLane,
   curveSpeed,
   bumpSpeed,
@@ -644,16 +645,20 @@ function applyWeather(fade = 0) {
   pageData.weather = weatherKind;
   pageData.lowBeams = String(Boolean(lowBeamsOn && headlights));
 }
-// The headlamps' lights are out of the scene by day (see headlights.js). Once
-// loaded, the programs with them in are compiled in the background (the
-// lamps lit at zero, so nothing shows), so dusk or the tunnel needs no
-// compile.
-function warmNightPrograms() {
-  if (!headlights || headlights.projectors[0].visible) return;
-  for (const light of headlights.projectors) light.visible = true;
-  compileForAllViews(scene)
-    .catch(console.error)
-    .finally(() => headlights.setNight(lowBeamsOn || inTunnel));
+// The headlamps' lights are out of the scene by day (see headlights.js), and
+// every lit material takes another program with them in. Once loaded, the
+// programs for the other case are compiled in the background too, so dusk,
+// dawn or the tunnel needs no compile. (Loaded at night, as a remembered
+// time often has it, only the lamps-on programs were made, and at dawn
+// every material compiled again as it came into view, hitch after hitch.)
+// The programs are chosen as the call is made, so the lamps are put back
+// at once: by day lit at zero, so nothing shows either way.
+function warmLampPrograms() {
+  if (!headlights) return;
+  const lit = headlights.projectors[0].visible;
+  for (const light of headlights.projectors) light.visible = !lit;
+  compileForAllViews(scene).catch(console.error);
+  headlights.setNight(lowBeamsOn || inTunnel);
 }
 // The door and rear-view mirrors draw the scene into render targets, where
 // every material takes a program of its own (linear colour, no tone
@@ -671,6 +676,27 @@ function compileForAllViews(root) {
   const inMirrors = renderer.compileAsync(root, camera, scene);
   renderer.setRenderTarget(previous);
   return Promise.all([onScreen, inMirrors]);
+}
+// The sun's shadow pass draws each caster with a depth material of its own
+// kind (instanced or not, alpha-tested or not): compiled when first needed,
+// one that first came into the shadow's box mid-drive cost a hitch of some
+// 40 ms. So one shadow pass now, with nothing left out for being off screen.
+function warmShadowPrograms() {
+  if (!sun.castShadow) return;
+  const culled = [];
+  scene.traverse((o) => {
+    if (o.castShadow && o.frustumCulled) {
+      o.frustumCulled = false;
+      culled.push(o);
+    }
+  });
+  compileForAllViews.target ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(compileForAllViews.target);
+  renderer.shadowMap.needsUpdate = true;
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(previous);
+  for (const o of culled) o.frustumCulled = true;
 }
 // In the tunnel the car's light changes: the sun and sky give way to the
 // tunnel's warm lamps, the low beams come on, and the camera is out of the
@@ -904,6 +930,7 @@ const dayBar = setupDayBar($('#day-bar'), {
     clearInput();
     autopilot = true;
     keptLane = null;
+    laneShift = null;
     sim.pedalUsed = false;
     if (!driving) setDriving(true);
   },
@@ -1053,6 +1080,7 @@ function restart(x = 0) {
   fuelDistance = 0;
   cameraFollowHeading = 0;
   keptLane = null;
+  laneShift = null;
   pit = null;
   autopilot = true;
   shiftShake.reset(sim.powertrain.gear);
@@ -1369,12 +1397,13 @@ new GLTFLoader().load(
       snowOnScene(scene, [rig.root]);
       shadeCarFromSun(rig.root);
       await compileForAllViews(scene);
+      warmShadowPrograms();
       for (const o of later) o.visible = false;
       applyMirrors();
       renderer.initTexture(headlights.pattern);
       renderer.initTexture(headlights.highPattern);
       skidMarks.warmup(renderer, camera, scene);
-      warmNightPrograms();
+      warmLampPrograms();
       mainViewOnly(scene);
       Object.assign(pageData, {
         loaded: 'true',
@@ -1657,29 +1686,27 @@ function autopilotTraffic(dt) {
 }
 let cameraFollowHeading = 0,
   keptLane = null,
+  // The way into the kept lane (see LaneShift), while it changes lanes.
+  laneShift = null,
   autopilot = true;
-// Frame pacing. On a phone or tablet with a screen faster than about
-// 100 Hz every other frame is skipped (60 frames a second on a 120 Hz
-// screen, for half the work and battery; computers keep the screen's rate),
-// and
-// while the car is paused and the view still, a few frames a second keep
-// the sky and the time of day moving.
-let tickAt = 0,
-  tickInterval = 1000 / 60,
-  skipTick = false,
-  drawnAt = 0,
+// Frame pacing. No more than 60 frames a second, whatever the screen: on a
+// 120 Hz screen every other refresh, the same smooth pace for half the work
+// (and the fans and battery spared). ?fps=0 lifts the cap (to measure), and
+// ?fps=30 sets another. While the car is paused and the view still, a few
+// frames a second keep the sky and the time of day moving.
+const framePacer = new FramePacer(
+  (() => {
+    const asked = new URLSearchParams(location.search).get('fps');
+    return asked !== null && Number.isFinite(Number(asked)) ? Math.max(0, Number(asked)) : 60;
+  })()
+);
+let drawnAt = 0,
   viewChanged = true;
 controls.addEventListener('change', () => (viewChanged = true));
 for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'resize'])
   addEventListener(type, () => (viewChanged = true), { passive: true });
 renderer.setAnimationLoop((time) => {
-  const interval = time - tickAt;
-  tickAt = time;
-  if (interval > 0 && interval < 50) tickInterval += (interval - tickInterval) * 0.05;
-  if (lowPower && tickInterval < 9.5) {
-    skipTick = !skipTick;
-    if (skipTick) return;
-  }
+  if (!framePacer.ready(time)) return;
   if (sim && !driving && !viewChanged && time - drawnAt < 100) return;
   viewChanged = false;
   drawnAt = time;
@@ -1805,14 +1832,28 @@ renderer.setAnimationLoop((time) => {
       // (Through a checkpoint, along the way through its gaps; to a stop
       // for fuel, along its way to the pump.)
       const lane = keptLane,
-        stop = pitting ? pit : null;
+        stop = pitting ? pit : null,
+        slalom = checkpointAt(sim.x, 140) !== null;
+      // Into another lane along an eased path, not straight at its centre.
+      if (stop || slalom) laneShift = null;
+      else if (laneShift?.to !== lane)
+        laneShift = new LaneShift(
+          laneShift ? laneShift.at(sim.x) : roadLateral(sim.x, sim.z),
+          lane,
+          sim.x,
+          sim.speed,
+          { hurried: escaping }
+        );
+      const shift = laneShift;
       input.steerAngle = laneKeepingSteer(
         sim,
         stop
           ? (x) => pitLateral(x, stop.at)
-          : checkpointAt(sim.x, 140) === null
-            ? lane
-            : (x) => slalomLat(x, lane) ?? lane
+          : slalom
+            ? (x) => slalomLat(x, lane) ?? lane
+            : shift.done(sim.x)
+              ? lane
+              : (x) => shift.at(x)
       );
       // Cruise at motorway pace, easing off for the bends and speed bumps,
       // and keeping its distance behind slower traffic.
@@ -1865,6 +1906,7 @@ renderer.setAnimationLoop((time) => {
       input.cruiseGain = 1;
     } else {
       keptLane = null;
+      laneShift = null;
       pit = null;
       // Taking the wheel while it pressed on: its left indicator goes off.
       if (autopilotPressing) {
