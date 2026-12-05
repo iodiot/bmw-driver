@@ -1067,6 +1067,7 @@ export function setupTraffic(scene, { count, oncoming = 0, models = false } = {}
     // The real cars' stand-ins till their models load.
     camry: (spec) => car(spec, profiles.sedan),
     passat: (spec) => car(spec, profiles.sedan),
+    megane: (spec) => car(spec, profiles.hatch),
     sprinter: van,
   };
   const group = new THREE.Group();

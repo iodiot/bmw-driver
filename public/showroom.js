@@ -14,6 +14,7 @@ export const showroomCars = Object.freeze(
   [
     ['camry', 'Toyota Camry XV40'],
     ['passat', 'Volkswagen Passat B5'],
+    ['megane', 'Renault Mégane R.S. Trophy 2018'],
     ['sprinter', 'Mercedes-Benz Sprinter 2006'],
     ['police', 'Škoda Octavia II · National Police'],
     ['hatch', 'Hatchback (made-up)'],

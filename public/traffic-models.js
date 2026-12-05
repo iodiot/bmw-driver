@@ -52,6 +52,25 @@ export const trafficModels = Object.freeze({
     indicator: ['sidemarker_front'],
     plates: [0.81, 0.42],
   },
+  // (One picture coloured its lamps, badges and black parts: split by
+  // colour, tools/strip-glb.mjs --split Renault_Megane_RS_Trophy-R_Albedo.)
+  megane: {
+    file: 'megane.glb',
+    forward: '-z',
+    length: 4.36,
+    paint: ['Megane_RS_Paint'],
+    glass: ['Glass_Parts'],
+    metal: ['2014_renault_sport_rs01_wheel.etc', 'Renault_Megane_RS_Trophy-R_Albedo:grey'],
+    tyre: ['car_tyre_tread_pirelli_02.etc'],
+    tail: ['Renault_Megane_RS_Trophy-R_Albedo:red'],
+    lamps: ['Renault_Megane_RS_Trophy-R_Albedo:white'],
+    livery: {
+      '#5a1418': ['Renault_Megane_RS_Trophy-R_Albedo:other'],
+      '#e8b400': ['Renault_Megane_RS_Trophy-R_Albedo:amber'],
+    },
+    hide: ['Stickers'],
+    plates: [0.55, 0.32],
+  },
   sprinter: {
     file: 'sprinter.glb',
     forward: '+z',

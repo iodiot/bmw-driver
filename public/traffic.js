@@ -116,6 +116,14 @@ export const vehicleTypes = Object.freeze({
     weight: 2.5,
     lorry: false,
   },
+  megane: {
+    length: 4.36,
+    width: 1.87,
+    speed: [32, 40],
+    lanes: fit([0, 1, 2]),
+    weight: 1.5,
+    lorry: false,
+  },
   sprinter: {
     length: 5.24,
     width: 1.99,
@@ -157,6 +165,7 @@ export const vehicleHeights = Object.freeze({
   police: 1.62,
   camry: 1.47,
   passat: 1.46,
+  megane: 1.44,
   sprinter: 2.43,
 });
 

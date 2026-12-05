@@ -88,6 +88,9 @@ https://creativecommons.org/licenses/by/4.0/
   https://sketchfab.com/models/560c174d073f4a10bb153ded41ada8c9
 - `passat.glb`: "Volkswagen Passat" by I3D (https://sketchfab.com/I3D99),
   https://sketchfab.com/models/480c0793f02b43d78b0d0c4a0eb6acb6
+- `megane.glb`: "2018 Renault Megane R.S. Trophy 300" by Galaxy Car Showroom
+  (https://sketchfab.com/adrianaflak09),
+  https://sketchfab.com/models/9bce63693bc2458ab8b3a9170f1718f7
 - `sprinter.glb`: "Mercedes Benz Sprinter 2006" by Max (https://sketchfab.com/Max-7215),
   https://sketchfab.com/models/f69de1315bb049c8946d57f6006acd73
 - `police.glb`: "Skoda Octavia Ukrainian Police (optimized)" by Кирило
@@ -96,7 +99,8 @@ https://creativecommons.org/licenses/by/4.0/
 
 Adaptation: the files are stripped of their textures, texture coordinates and
 tangents, and their positions, normals and indices stored in fewer bits
-(`tools/strip-glb.mjs`). In the game each is turned, scaled to the real
+(`tools/strip-glb.mjs`); the Mégane's lamps, badges and black parts, drawn by
+one texture, are split by its colours first. In the game each is turned, scaled to the real
 car's length and sorted by material into body, glass, trim, chrome and lamps,
 recoloured per car; its wheels are cut out to turn, its tyres may be simplified,
 stray parts and lamp covers are left out, and Ukrainian number plates are added.

@@ -5,7 +5,8 @@
 // integers within each mesh's bounds (a node above it scales them back),
 // normals as 8-bit, indices as 16-bit where they fit.
 //   node tools/strip-glb.mjs in.glb out.glb [--split Fonar,Fara]
-// --split: the parts (by the start of their names) whose picture told
+// --split: the parts (by the start of their names, or their materials')
+// whose picture told
 // their pieces apart, a lamp's red lens from its amber indicator, white
 // reversing lamp and dark housing: each split by the colour under it into
 // materials of their own, named after the old with the colour after a colon
@@ -121,10 +122,12 @@ const sample = ({ width, height, channels, data }, u, v) => {
   return [data[i], data[i + 1], data[i + 2]];
 };
 for (const node of json.nodes ?? []) {
-  if (node.mesh === undefined || !splitParts.some((part) => node.name?.startsWith(part))) continue;
+  if (node.mesh === undefined) continue;
+  const named = splitParts.some((part) => node.name?.startsWith(part));
   const mesh = json.meshes[node.mesh];
   mesh.primitives = mesh.primitives.flatMap((p) => {
     const material = json.materials[p.material];
+    if (!named && !splitParts.some((part) => material?.name?.startsWith(part))) return [p];
     const texture = material?.pbrMetallicRoughness?.baseColorTexture;
     if (!texture || p.attributes.TEXCOORD_0 === undefined) return [p];
     const image = picture(texture.index);
